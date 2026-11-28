@@ -35,11 +35,13 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
     factory = pipeline.Factory(cfg)
     if len(refs) == 1:
         results = [factory.run_issue(
-            *refs[0], fresh=args.fresh, complexity=args.complexity, until=args.until
+            *refs[0], fresh=args.fresh, complexity=args.complexity, until=args.until,
+            retry=args.retry,
         )]
     else:
         results = factory.run_many(
-            refs, fresh=args.fresh, complexity=args.complexity, until=args.until
+            refs, fresh=args.fresh, complexity=args.complexity, until=args.until,
+            retry=args.retry,
         )
     rows = [["ref", "stage", "pr", "cost"]]
     ok = True
@@ -249,6 +251,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("run", help="run the pipeline for issues")
     p.add_argument("refs", nargs="+", metavar="REF")
     p.add_argument("--fresh", action="store_true", help="discard earlier run state")
+    p.add_argument("--retry", action="store_true", help="continue a failed or stopped run from its last node")
     p.add_argument("--complexity", choices=COMPLEXITIES, help="force the model tier after planning")
     p.add_argument("--until", choices=UNTIL, help="stop after this stage and keep the state")
     p = sub.add_parser("watch", help="poll for labeled issues and run them")

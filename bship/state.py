@@ -97,3 +97,11 @@ def list_all(workdir: Path) -> list[RunState]:
         if loaded:
             states.append(loaded)
     return states
+
+
+def last_checkpoint(st: RunState) -> str:
+    for entry in reversed(st.history):
+        stage = entry.get("stage")
+        if stage in STAGES:
+            return stage
+    return "new"
