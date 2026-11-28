@@ -228,6 +228,32 @@ def lint_spec(spec: dict) -> list[str]:
     return errors
 
 
+def lint_strategy(
+    spec: dict, issue_title: str, issue_labels: list[str], docs_globs: list[str],
+    bug_labels: list[str], bug_title_prefixes: list[str],
+) -> list[str]:
+    from bship.globs import glob_match
+
+    strategy = spec.get("test_strategy", "behaviour_change")
+    errors: list[str] = []
+    is_bug = any(issue_title.startswith(p) for p in bug_title_prefixes) or any(
+        label.lower() in {b.lower() for b in bug_labels} for label in issue_labels
+    )
+    if is_bug and strategy != "behaviour_change":
+        errors.append(
+            f"the issue is a bug, so test_strategy must be behaviour_change, not {strategy}; "
+            "write a scenario that fails before the fix"
+        )
+    if strategy == "docs_or_config":
+        code = [f for f in spec.get("files", []) if not any(glob_match(f, g) for g in docs_globs)]
+        if code:
+            errors.append(
+                "test_strategy docs_or_config is only for documentation files; these planned files are code: "
+                + ", ".join(code[:5])
+            )
+    return errors
+
+
 def levels_present(features: list[dict]) -> set[str]:
     found: set[str] = set()
     for _, feature in _parsed(features):

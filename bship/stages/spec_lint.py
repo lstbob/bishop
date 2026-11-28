@@ -24,7 +24,11 @@ def write_spec(ctx) -> None:
 
 def run(f, ctx) -> str:
     st = ctx.st
-    errors = speclint.lint_spec(st.plan)
+    spec_cfg = ctx.project.spec
+    errors = speclint.lint_strategy(
+        st.plan, ctx.issue.title, ctx.issue.labels, spec_cfg.docs_globs,
+        spec_cfg.bug_labels, spec_cfg.bug_title_prefixes,
+    ) + speclint.lint_spec(st.plan)
     st.lint_errors = errors
     if errors:
         st.spec_fixes += 1
