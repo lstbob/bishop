@@ -3,19 +3,19 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from bship import prompts
-from bship.config import load_config
-from bship.gh import Issue
-from bship.pipeline import Ctx
-from bship.state import RunState
-from bship.values import prompt_values
+from bishop import prompts
+from bishop.config import load_config
+from bishop.gh import Issue
+from bishop.pipeline import Ctx
+from bishop.state import RunState
+from bishop.values import prompt_values
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 class PromptValuesTest(unittest.TestCase):
     def test_all_prompts_render_with_real_values(self):
-        cfg = load_config(ROOT / "bship.example.toml")
+        cfg = load_config(ROOT / "bishop.example.toml")
         project = cfg.projects[0]
         with tempfile.TemporaryDirectory() as d:
             st = RunState("lstbob", "tsqr-communities", 5)
@@ -36,7 +36,7 @@ class PromptValuesTest(unittest.TestCase):
 
 class E2EConfigTest(unittest.TestCase):
     def test_gates_synthesised(self):
-        cfg = load_config(ROOT / "bship.example.toml")
+        cfg = load_config(ROOT / "bishop.example.toml")
         project = cfg.projects[0]
         names = [g.name for g in cfg.gates_for(project, "tsqr-communities")]
         self.assertEqual(names, ["format", "build", "unit", "integration", "deps", "e2e-api"])

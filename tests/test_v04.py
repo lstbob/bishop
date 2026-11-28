@@ -6,11 +6,11 @@ from types import SimpleNamespace
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from bship import agent, branching, cli, gates, gh, graph, notify, pipeline, review, state, triage
-from bship.config import Gate, Limits, Notify, Project, e2e_for, e2e_gates, load_config
-from bship.graph import Stop
-from bship.pipeline import Ctx, Factory
-from bship.state import RunState
+from bishop import agent, branching, cli, gates, gh, graph, notify, pipeline, review, state, triage
+from bishop.config import Gate, Limits, Notify, Project, e2e_for, e2e_gates, load_config
+from bishop.graph import Stop
+from bishop.pipeline import Ctx, Factory
+from bishop.state import RunState
 
 ROOT = Path(__file__).resolve().parent.parent
 NOW = datetime(2026, 11, 28, 20, 0, tzinfo=ZoneInfo("Europe/Sofia"))
@@ -47,7 +47,7 @@ class UsageLimitParseTests(unittest.TestCase):
 
 def factory(workdir, **over):
     cfg = SimpleNamespace(
-        workdir=Path(workdir), max_parallel=1, trigger_label="bship",
+        workdir=Path(workdir), max_parallel=1, trigger_label="bishop",
         max_cost_usd_per_day=0, max_consecutive_failures=3, limits=Limits(),
         notify=over.get("notify", Notify()), projects=[SimpleNamespace(owner="o", repos=["r"])],
         fix_severities=["blocker", "major", "minor"],
@@ -183,13 +183,13 @@ class BranchingTests(unittest.TestCase):
 
     def test_triage_footer_marker(self):
         issue = gh.Issue("o", "r", 7, "T", "x" * 60, [], "u", "OPEN")
-        prs = [{"number": 9, "headRefName": "feature/x", "body": "Closes #7\n---\nshipped by bship"}]
+        prs = [{"number": 9, "headRefName": "feature/x", "body": "Closes #7\n---\nshipped by bishop"}]
         self.assertEqual(triage.triage(issue, project(), prs, {})[0], "go")
         prs[0]["body"] = "Closes #7"
         self.assertEqual(triage.triage(issue, project(), prs, {})[0], "skipped")
 
     def test_hotfix_pr_note(self):
-        from bship import prbody
+        from bishop import prbody
         body = prbody.render_issue_pr_body(
             impl_body="b", number=1, reqs=[], features=[], entries=[], outside=[], companion="",
             e2e_configured=True, footer="foot", hotfix=True,
@@ -205,7 +205,7 @@ class BranchingTests(unittest.TestCase):
 
 class E2ETests(unittest.TestCase):
     def proj(self):
-        cfg = load_config(ROOT / "bship.example.toml")
+        cfg = load_config(ROOT / "bishop.example.toml")
         return cfg, cfg.projects[0]
 
     def test_e2e_for_merge(self):
@@ -213,7 +213,7 @@ class E2ETests(unittest.TestCase):
         ui = e2e_for(p, "tsqr-ui")
         self.assertEqual((ui.api, ui.features_dir), ([], "e2e/features"))
         self.assertEqual(ui.env["E2E_UI"], "1")
-        self.assertIn("BSHIP_DEPLOY_ENV", ui.env)
+        self.assertIn("BISHOP_DEPLOY_ENV", ui.env)
         self.assertEqual(ui.up, p.e2e.up)
         self.assertEqual(e2e_for(p, "tsqr-domain").enabled, False)
 
@@ -237,16 +237,16 @@ class E2ETests(unittest.TestCase):
         self.assertIn("{sln_name}", e2e_for(p, "x").features_dir)
 
     def test_repo_placeholder_and_env_var(self):
-        from bship.config import E2ECfg
+        from bishop.config import E2ECfg
         cfg = E2ECfg(api=["run {repo}"])
         self.assertEqual(e2e_gates(cfg)[0].run, ["run {repo}"])
         gate = Gate(name="e2e-api", run=["x"], cwd="e2e")
         env = gates.gate_env(gate, project(), Path("/rd"), "r", 1, Path("/wt"))
-        self.assertEqual(env["BSHIP_E2E_REPO_ROOT"], "/wt")
-        self.assertNotIn("BSHIP_E2E_REPO_ROOT", gates.gate_env(Gate("b", ["x"]), project(), Path("/rd"), "r", 1, Path("/wt")))
+        self.assertEqual(env["BISHOP_E2E_REPO_ROOT"], "/wt")
+        self.assertNotIn("BISHOP_E2E_REPO_ROOT", gates.gate_env(Gate("b", ["x"]), project(), Path("/rd"), "r", 1, Path("/wt")))
 
     def test_unknown_override_key(self):
-        from bship.config import _parse_e2e
+        from bishop.config import _parse_e2e
         with self.assertRaisesRegex(ValueError, "project.e2e.repos.x.bogus"):
             _parse_e2e({"repos": {"x": {"bogus": 1}}})
 
@@ -269,7 +269,7 @@ class SecurityTests(unittest.TestCase):
         self.assertEqual([f["severity"] for f in got], ["major"])
 
     def run_node(self, findings, rounds=0):
-        from bship.stages import security
+        from bishop.stages import security
         f = factory(tempfile.mkdtemp())
         st = RunState("o", "r", 1)
         st.models = {"security": "opus"}
@@ -284,7 +284,7 @@ class SecurityTests(unittest.TestCase):
         major = {"severity": "major", "file": "a.cs", "line": 1, "title": "t", "detail": "d", "fix": "f"}
         st, label = self.run_node([major])
         self.assertEqual((label, st.findings_kind), ("findings", "security"))
-        self.assertIn("bship security review", st.pending_comments[0])
+        self.assertIn("bishop security review", st.pending_comments[0])
         _, label = self.run_node([{**major, "severity": "major"}], rounds=1)
         self.assertEqual(label, "ok")
         with self.assertRaisesRegex(Stop, "security review"):
@@ -299,7 +299,7 @@ class SecurityTests(unittest.TestCase):
         self.assertFalse(gates.gate_applies(gate, set(), False, "none", ["src/a.cs", "README.md"], "specs"))
 
     def test_pr_body_security_section(self):
-        from bship import prbody
+        from bishop import prbody
         sec = {"verdict": "approve", "findings": []}
         body = prbody.render_issue_pr_body(
             impl_body="b", number=1, reqs=[], features=[], entries=[], outside=[], companion="",
@@ -317,7 +317,7 @@ class NotifyTests(unittest.TestCase):
     def cfg(self, d, **kw):
         return SimpleNamespace(
             workdir=Path(d),
-            notify=Notify(github_repo="lstbob/bship", workflow="notify.yml", assignee="lstbob", **kw),
+            notify=Notify(github_repo="lstbob/bishop", workflow="notify.yml", assignee="lstbob", **kw),
         )
 
     def test_body_and_title(self):
@@ -329,9 +329,9 @@ class NotifyTests(unittest.TestCase):
                        "**Why:** because", "tail", "`/rd`", "$1.50", "**Next step:** do it"):
             self.assertIn(needle, body)
         title = notify.stop_title("o/r#1", "needs_human", "x" * 200)
-        self.assertTrue(title.startswith("bship: o/r#1 needs_human — "))
+        self.assertTrue(title.startswith("bishop: o/r#1 needs_human — "))
         self.assertLessEqual(len(title), 120)
-        self.assertEqual(notify.next_step("failed", "o/r#1"), "Fix the cause, then run: bship run o/r#1 --retry")
+        self.assertEqual(notify.next_step("failed", "o/r#1"), "Fix the cause, then run: bishop run o/r#1 --retry")
 
     def test_gh_args_and_dedup(self):
         with tempfile.TemporaryDirectory() as d:
@@ -342,11 +342,11 @@ class NotifyTests(unittest.TestCase):
                 self.assertFalse(notify.send(cfg, "failed", "T", "B", now=NOW + timedelta(hours=1)))
                 self.assertTrue(notify.send(cfg, "failed", "T", "B", now=NOW + timedelta(hours=25)))
             args = run.call_args_list[0].args[0]
-            self.assertEqual(args[:6], ["gh", "workflow", "run", "notify.yml", "-R", "lstbob/bship"])
+            self.assertEqual(args[:6], ["gh", "workflow", "run", "notify.yml", "-R", "lstbob/bishop"])
             self.assertIn("title=T", args)
             self.assertEqual(len(next(a for a in args if a.startswith("body="))), 5 + 60000)
             self.assertIn("assignee=lstbob", args)
-            self.assertIn("labels=bship-alert,failed", args)
+            self.assertIn("labels=bishop-alert,failed", args)
 
     def test_event_filter_and_no_raise(self):
         with tempfile.TemporaryDirectory() as d:
@@ -365,12 +365,12 @@ class NotifyTests(unittest.TestCase):
                 self.assertTrue(notify.send(cfg, "failed", "Title", "Body", now=NOW))
             kwargs = run.call_args.kwargs
             self.assertEqual(kwargs["input"], "Body")
-            self.assertEqual(kwargs["env"]["BSHIP_NOTIFY_TITLE"], "Title")
-            self.assertEqual(kwargs["env"]["BSHIP_NOTIFY_BODY"], "Body")
+            self.assertEqual(kwargs["env"]["BISHOP_NOTIFY_TITLE"], "Title")
+            self.assertEqual(kwargs["env"]["BISHOP_NOTIFY_BODY"], "Body")
 
     def test_config_notify(self):
-        cfg = load_config(ROOT / "bship.example.toml")
-        self.assertEqual((cfg.notify.github_repo, cfg.notify.assignee), ("lstbob/bship", "lstbob"))
+        cfg = load_config(ROOT / "bishop.example.toml")
+        self.assertEqual((cfg.notify.github_repo, cfg.notify.assignee), ("lstbob/bishop", "lstbob"))
 
     def test_notify_on_stop(self):
         with tempfile.TemporaryDirectory() as d:
@@ -389,7 +389,7 @@ class LimitsConfigTests(unittest.TestCase):
     def test_new_defaults(self):
         self.assertEqual(Limits().limit_fallback_wait_minutes, 60)
         self.assertEqual(Limits().max_security_rounds, 2)
-        self.assertIn("security", load_config(ROOT / "bship.example.toml").models.tiers["simple"])
+        self.assertIn("security", load_config(ROOT / "bishop.example.toml").models.tiers["simple"])
 
 
 if __name__ == "__main__":

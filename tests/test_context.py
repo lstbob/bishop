@@ -2,9 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bship.config import Project
-from bship.context import build_context, extract_paths, extract_symbols
-from bship.gh import Issue
+from bishop.config import Project
+from bishop.context import build_context, extract_paths, extract_symbols
+from bishop.gh import Issue
 
 BODY = (
     "Change `src/App/Handler.cs:12-20` and tests/FooTests.cs. Also src/Gone.cs. "

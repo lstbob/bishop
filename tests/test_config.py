@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bship.config import TestProof, load_config
+from bishop.config import TestProof, load_config
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -48,7 +48,7 @@ number = 7
 def write_config(tmp: Path, main: str = MAIN, project: str = PROJECT) -> Path:
     (tmp / "projects").mkdir(exist_ok=True)
     (tmp / "projects" / "p.toml").write_text(project)
-    cfg = tmp / "bship.toml"
+    cfg = tmp / "bishop.toml"
     cfg.write_text(main.format(work=tmp / "work"))
     return cfg
 
@@ -60,7 +60,7 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(cfg.models.plan, "sonnet")
             self.assertEqual(cfg.model_for("medium", "review"), "opus")
             self.assertEqual(cfg.max_parallel, 2)
-            self.assertEqual(cfg.trigger_label, "bship")
+            self.assertEqual(cfg.trigger_label, "bishop")
             project = cfg.project_for("acme", "ui")
             ui = cfg.gates_for(project, "ui")
             api = cfg.gates_for(project, "api")
@@ -141,13 +141,13 @@ class ConfigTest(unittest.TestCase):
 
     def test_no_projects(self):
         with tempfile.TemporaryDirectory() as d:
-            cfg = Path(d) / "bship.toml"
+            cfg = Path(d) / "bishop.toml"
             cfg.write_text("[factory]\nmax_parallel = 1\n")
             with self.assertRaisesRegex(ValueError, "no \\[\\[project\\]\\]"):
                 load_config(cfg)
 
     def test_example_config(self):
-        cfg = load_config(ROOT / "bship.example.toml")
+        cfg = load_config(ROOT / "bishop.example.toml")
         project = cfg.project_for("lstbob", "tsqr-ui")
         self.assertEqual(len(project.repos), 15)
         self.assertEqual(project.board.number, 4)

@@ -1,6 +1,6 @@
 import unittest
 
-from bship.gates import failure_excerpt, log_excerpt
+from bishop.gates import failure_excerpt, log_excerpt
 
 DOTNET = """Restore complete.
 Build succeeded.

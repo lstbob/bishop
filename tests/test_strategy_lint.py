@@ -1,6 +1,6 @@
 import unittest
 
-from bship.speclint import lint_strategy
+from bishop.speclint import lint_strategy
 
 DOCS = ["**/*.md", "docs/**", "**/*.txt", "LICENSE*"]
 BUG_LABELS = ["bug", "regression"]

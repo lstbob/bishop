@@ -1,5 +1,5 @@
 {
-  "name": "bship",
+  "name": "bishop",
   "version": "0.4.0",
   "description": "Local software factory: GitHub issue to reviewed, auto-fixed pull request.",
   "skills": "./skills"

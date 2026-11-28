@@ -5,16 +5,16 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from bship import agent, cli, gh, graph, ledger, pipeline, state
-from bship.config import Limits, Notify
-from bship.graph import Edge, Graph, Node, Stop
-from bship.pipeline import Circuit, Ctx, Factory
-from bship.state import RunState
+from bishop import agent, cli, gh, graph, ledger, pipeline, state
+from bishop.config import Limits, Notify
+from bishop.graph import Edge, Graph, Node, Stop
+from bishop.pipeline import Circuit, Ctx, Factory
+from bishop.state import RunState
 
 
 def make_factory(workdir, **over):
     cfg = SimpleNamespace(
-        workdir=Path(workdir), max_parallel=2, trigger_label="bship",
+        workdir=Path(workdir), max_parallel=2, trigger_label="bishop",
         max_cost_usd_per_day=over.get("day", 150.0),
         max_consecutive_failures=over.get("failures", 3),
         limits=Limits(), notify=Notify(), projects=[SimpleNamespace(owner="o", repos=["r"])],
@@ -197,15 +197,15 @@ class TerminalLabelTests(unittest.TestCase):
             f = make_factory(d)
             with mock.patch.object(gh, "list_labeled", return_value=[(1, "a")]), \
                     mock.patch.object(f, "run_many", return_value=[st_of("needs_human")]), \
-                    mock.patch.object(gh, "issue_labels", return_value=["bship"]), \
+                    mock.patch.object(gh, "issue_labels", return_value=["bishop"]), \
                     mock.patch.object(gh, "edit_labels") as edit:
                 f.watch(1, True)
-            edit.assert_called_once_with("o", "r", 1, [], ["bship"])
+            edit.assert_called_once_with("o", "r", 1, [], ["bishop"])
 
     def test_no_removal_when_label_gone_or_not_terminal(self):
         with tempfile.TemporaryDirectory() as d:
             f = make_factory(d)
-            for stage, labels in (("done", []), ("waiting", ["bship"])):
+            for stage, labels in (("done", []), ("waiting", ["bishop"])):
                 with mock.patch.object(gh, "list_labeled", return_value=[(1, "a")]), \
                         mock.patch.object(f, "run_many", return_value=[st_of(stage)]), \
                         mock.patch.object(gh, "issue_labels", return_value=labels), \

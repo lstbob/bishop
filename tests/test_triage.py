@@ -1,8 +1,8 @@
 import unittest
 
-from bship.config import Project
-from bship.gh import Issue
-from bship.triage import dependency_refs, estimate, triage
+from bishop.config import Project
+from bishop.gh import Issue
+from bishop.triage import dependency_refs, estimate, triage
 
 BODY = "x" * 60
 
@@ -46,7 +46,7 @@ class TriageTest(unittest.TestCase):
     def test_open_pr_closes(self):
         prs = [{"number": 9, "headRefName": "feature/x", "body": "Fixes #7"}]
         self.assertEqual(triage(issue(), project(), prs, {}), ("skipped", "PR #9 already closes this issue"))
-        prs[0]["body"] += "\n---\n shipped by bship"
+        prs[0]["body"] += "\n---\n shipped by bishop"
         self.assertEqual(triage(issue(), project(), prs, {})[0], "go")
         prs = [{"number": 9, "headRefName": "f", "body": "Part of #7"}]
         self.assertEqual(triage(issue(), project(), prs, {})[0], "go")
