@@ -92,6 +92,9 @@ class SpecCfg:
     dir: str = "specs"
     commit: bool = True
     approve: bool = False
+    docs_globs: list[str] = field(default_factory=lambda: ["**/*.md", "docs/**", "**/*.txt", "LICENSE*"])
+    bug_labels: list[str] = field(default_factory=lambda: ["bug", "regression"])
+    bug_title_prefixes: list[str] = field(default_factory=lambda: ["[Bug]", "[Hotfix]"])
 
 
 @dataclass
