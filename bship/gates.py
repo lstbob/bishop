@@ -12,6 +12,13 @@ from bship.config import Gate, Project
 from bship.globs import glob_match
 
 
+DEPS_MANIFESTS = [
+    "*.csproj", "Directory.Packages.props", "packages.lock.json", "package.json",
+    "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "pyproject.toml", "requirements*.txt",
+    "go.mod", "Cargo.toml",
+]
+
+
 def run_id(repo: str, number: int) -> str:
     return re.sub(r"[^a-z0-9-]", "-", f"{repo}-{number}".lower())
 
@@ -36,6 +43,8 @@ def gate_env(
         "BSHIP_PROJECT_DIR": values["project_dir"],
         "BSHIP_E2E_WORKTREE": str(e2e_wt or wt),
     }
+    if gate.cwd == "e2e":
+        env["BSHIP_E2E_REPO_ROOT"] = str(e2e_wt or wt)
     for key, raw in gate.env.items():
         for name, value in values.items():
             raw = raw.replace("{" + name + "}", value)
@@ -124,6 +133,8 @@ def gate_applies(
         return "api" in levels or api_impact
     if gate.when == "ui":
         return ui_impact != "none" or "ui" in levels
+    if gate.when == "deps":
+        return any(glob_match(os.path.basename(f), p) for f in changed for p in DEPS_MANIFESTS)
     if gate.when == "code":
         return any(
             not f.startswith(spec_dir.rstrip("/") + "/") and not glob_match(f, "*.md")

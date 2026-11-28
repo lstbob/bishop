@@ -8,11 +8,12 @@ from pathlib import Path
 
 
 DEFAULT_TIERS = {
-    "simple": {"implement": "haiku", "fix": "haiku", "review": "sonnet", "tests": "haiku"},
-    "medium": {"implement": "sonnet", "fix": "sonnet", "review": "opus", "tests": "sonnet"},
-    "complex": {"implement": "opus", "fix": "opus", "review": "opus", "tests": "opus"},
+    "simple": {"implement": "haiku", "fix": "haiku", "review": "sonnet", "tests": "haiku", "security": "sonnet"},
+    "medium": {"implement": "sonnet", "fix": "sonnet", "review": "opus", "tests": "sonnet", "security": "opus"},
+    "complex": {"implement": "opus", "fix": "opus", "review": "opus", "tests": "opus", "security": "opus"},
 }
-TIER_ROLES = {"implement", "fix", "review", "tests"}
+TIER_ROLES = {"implement", "fix", "review", "tests", "security"}
+NOTIFY_EVENTS = {"needs_human", "failed", "circuit_open", "daily_budget", "done", "waiting_limit"}
 
 
 def _default_tiers() -> dict[str, dict[str, str]]:
@@ -36,11 +37,25 @@ class Limits:
     ci_timeout_sec: int = 2400
     ci_poll_sec: int = 30
     ci_appear_grace_sec: int = 180
-    max_budget_usd: float = 0.0
+    max_budget_usd: float = 8.0
     max_spec_fixes: int = 2
     max_node_visits: int = 12
     max_converge_iterations: int = 6
     max_cost_usd_per_issue: float = 25.0
+    max_run_minutes: int = 180
+    limit_fallback_wait_minutes: int = 60
+    max_security_rounds: int = 2
+
+
+@dataclass
+class Notify:
+    on: list[str] = field(
+        default_factory=lambda: ["needs_human", "failed", "circuit_open", "daily_budget"]
+    )
+    github_repo: str = ""
+    workflow: str = "notify.yml"
+    assignee: str = ""
+    command: str = ""
 
 
 @dataclass
@@ -110,6 +125,8 @@ class E2ECfg:
     timeout_sec: int = 2400
     env: dict[str, str] = field(default_factory=dict)
     logs: list[str] = field(default_factory=list)
+    enabled: bool = True
+    repos: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -139,6 +156,12 @@ class Project:
     max_diff_lines: int = 1500
     gates_mode: str = "explicit"
     preset_extend: bool = False
+    branching: str = "gitflow"
+    develop_branch: str = "develop"
+    test_support_globs: list[str] = field(default_factory=lambda: [
+        "*.sln", "*.slnx", "**/*Tests.csproj", "**/*.Tests.csproj", "**/*IntegrationTests.csproj",
+        "**/*E2E.csproj", "package.json", "package-lock.json",
+    ])
     spec: SpecCfg = field(default_factory=SpecCfg)
     e2e: E2ECfg = field(default_factory=E2ECfg)
     graph: GraphCfg = field(default_factory=GraphCfg)
@@ -158,6 +181,9 @@ class Config:
     agent: AgentCfg
     projects: list[Project]
     source: Path
+    notify: Notify = field(default_factory=Notify)
+    max_cost_usd_per_day: float = 150.0
+    max_consecutive_failures: int = 3
 
     def project_for(self, owner: str, repo: str) -> Project:
         for project in self.projects:
@@ -184,11 +210,48 @@ class Config:
             base = detect.preset_gates(root) + explicit
         else:
             base = explicit
-        return base + e2e_gates(project.e2e)
+        return base + e2e_gates(e2e_for(project, repo, root))
+
+    def e2e_for(self, project: Project, repo: str, root: Path | None = None) -> E2ECfg:
+        return e2e_for(project, repo, root)
+
+
+def solution_name(root: Path | None) -> str:
+    if root is None or not root.is_dir():
+        return ""
+    found = sorted(p for pattern in ("*.sln", "*.slnx") for p in root.glob(pattern))
+    if not found:
+        return ""
+    stem = found[0].stem
+    return stem.split(".", 1)[1] if "." in stem else stem
+
+
+def _expand(text: str, repo: str, sln: str, have_root: bool) -> str:
+    text = text.replace("{repo}", repo)
+    return text.replace("{sln_name}", sln) if have_root else text
+
+
+def e2e_for(project: Project, repo: str, root: Path | None = None) -> E2ECfg:
+    base = project.e2e
+    merged = {f.name: getattr(base, f.name) for f in fields(E2ECfg) if f.name != "repos"}
+    for key, value in base.repos.get(repo, {}).items():
+        if key == "env":
+            merged["env"] = {**merged["env"], **value}
+        else:
+            merged[key] = list(value) if isinstance(value, list) else value
+    sln = solution_name(root)
+    have_root = root is not None
+    for key in ("features_dir", "hint"):
+        merged[key] = _expand(merged[key], repo, sln, have_root)
+    for key in ("up", "down", "logs", "api", "ui"):
+        merged[key] = [_expand(c, repo, sln, have_root) for c in merged[key]]
+    return E2ECfg(**merged)
 
 
 def e2e_gates(e2e: E2ECfg) -> list[Gate]:
     gates = []
+    if not e2e.enabled:
+        return gates
     for name, when, cmds in (("e2e-api", "api", e2e.api), ("e2e-ui", "ui", e2e.ui)):
         if cmds:
             gates.append(Gate(
@@ -202,12 +265,14 @@ DEFAULT_TRAILER = "Co-Authored-By: Claude <noreply@anthropic.com>"
 DEFAULT_FOOTER = "🤖 Generated with [Claude Code](https://claude.com/claude-code) · shipped by bship"
 FACTORY_KEYS = {
     "workdir", "max_parallel", "trigger_label", "auto_merge",
-    "fix_severities", "commit_trailer", "pr_footer",
+    "fix_severities", "commit_trailer", "pr_footer", "max_cost_usd_per_day",
+    "max_consecutive_failures",
 }
 PROJECT_KEYS = {
     "name", "owner", "repos", "context_repos", "context_files", "default_branch",
     "skip_title_prefixes", "forbidden_added_patterns", "gate", "gates", "test_proof", "board",
     "skip_labels", "max_story_points", "max_diff_lines", "preset_extend", "spec", "e2e", "graph",
+    "branching", "develop_branch", "test_support_globs",
 }
 
 
@@ -243,9 +308,17 @@ def _parse_gate(data: dict) -> Gate:
     gate = _fill("project.gate", Gate, dict(data))
     if gate.kind not in ("check", "format"):
         raise ValueError(f"unknown config value project.gate.kind = {gate.kind!r}")
-    if gate.when not in ("always", "api", "ui", "code"):
+    if gate.when not in ("always", "api", "ui", "code", "deps"):
         raise ValueError(f"unknown config value project.gate.when = {gate.when!r}")
     return gate
+
+
+def _parse_e2e(data: dict) -> E2ECfg:
+    repos = dict(data.get("repos", {}))
+    allowed = {f.name for f in fields(E2ECfg)} - {"repos"}
+    for name, override in repos.items():
+        _check_keys(f"project.e2e.repos.{name}", override, allowed)
+    return _fill("project.e2e", E2ECfg, {**data, "repos": repos})
 
 
 def _parse_project(data: dict, base: Path) -> Project:
@@ -254,6 +327,9 @@ def _parse_project(data: dict, base: Path) -> Project:
     mode = data.get("gates", "explicit")
     if mode not in ("auto", "explicit"):
         raise ValueError(f"unknown config value project.gates = {mode!r}")
+    branching = data.get("branching", "gitflow")
+    if branching not in ("gitflow", "trunk"):
+        raise ValueError(f"unknown config value project.branching = {branching!r}")
     graph = _fill("project.graph", GraphCfg, dict(data.get("graph", {})))
     from bship import graph as graph_mod
     graph_mod.check_overrides(graph)
@@ -264,7 +340,8 @@ def _parse_project(data: dict, base: Path) -> Project:
         for key in (
             "name", "owner", "repos", "context_repos", "default_branch",
             "skip_title_prefixes", "forbidden_added_patterns", "skip_labels",
-            "max_story_points", "max_diff_lines", "preset_extend",
+            "max_story_points", "max_diff_lines", "preset_extend", "branching", "develop_branch",
+            "test_support_globs",
         )
         if key in data
     }
@@ -276,7 +353,7 @@ def _parse_project(data: dict, base: Path) -> Project:
         gates=gates,
         gates_mode=mode,
         spec=_fill("project.spec", SpecCfg, dict(data.get("spec", {}))),
-        e2e=_fill("project.e2e", E2ECfg, dict(data.get("e2e", {}))),
+        e2e=_parse_e2e(dict(data.get("e2e", {}))),
         graph=graph,
         test_proof=test_proof,
         project_dir=base,
@@ -303,13 +380,17 @@ def _find_config() -> Path:
 def load_config(path: Path | None) -> Config:
     path = (path or _find_config()).expanduser().resolve()
     data = _read(path)
-    _check_keys("top-level", data, {"include", "factory", "models", "limits", "agent", "project"})
+    _check_keys("top-level", data, {"include", "factory", "models", "limits", "agent", "project", "notify"})
 
     factory = dict(data.get("factory", {}))
     _check_keys("factory", factory, FACTORY_KEYS)
     models = _parse_models(dict(data.get("models", {})))
     limits = _fill("limits", Limits, dict(data.get("limits", {})))
     agent = _fill("agent", AgentCfg, dict(data.get("agent", {})))
+    notify = _fill("notify", Notify, dict(data.get("notify", {})))
+    bad = [e for e in notify.on if e not in NOTIFY_EVENTS]
+    if bad:
+        raise ValueError(f"unknown config value notify.on = {bad!r}")
 
     projects = [_parse_project(p, path.parent) for p in data.get("project", [])]
     for rel in data.get("include", []):
@@ -333,4 +414,7 @@ def load_config(path: Path | None) -> Config:
         agent=agent,
         projects=projects,
         source=path,
+        notify=notify,
+        max_cost_usd_per_day=float(factory.get("max_cost_usd_per_day", 150.0)),
+        max_consecutive_failures=int(factory.get("max_consecutive_failures", 3)),
     )

@@ -20,7 +20,9 @@ flowchart TD
     red_check --> converge([converge])
     converge --> review([review])
     review -->|findings| converge
-    review --> pr[pr] --> ci[ci]
+    review --> security_review([security_review])
+    security_review -->|findings| converge
+    security_review --> pr[pr] --> ci[ci]
     ci -->|failed| ci_fix([ci_fix]) --> ci
     ci --> finish[finish] --> END
 ```
@@ -30,7 +32,7 @@ Square nodes are scripts. Round nodes call a model. The hexagon is the optional 
 | Node | Kind | What it does |
 | --- | --- | --- |
 | triage | script | Skips closed, blocked, duplicate and too-large issues before any model call. |
-| workspace | script | Makes its own clone and a git worktree under `~/.bship`. Adds the context repos and the e2e repo. |
+| workspace | script | Makes its own clone and a git worktree under `~/.bship`. Picks the branch name and the base branch from the git flow. Adds the context repos and the separate e2e repo, if any. |
 | context | script | Checks that the paths and symbols in the issue exist. Lists the test layout and the files. |
 | spec | model | Writes EARS requirements, Gherkin scenarios, the plan, the test strategy and the complexity. Opus specifies again when the issue is complex. |
 | spec_lint | script | Checks the EARS syntax, the Gherkin structure (Given, When, Then) and the traceability. A bug must be a behaviour change. Sends errors back to the spec node. |
@@ -39,6 +41,7 @@ Square nodes are scripts. Round nodes call a model. The hexagon is the optional 
 | red_check | script | Runs the unit gate. For a behaviour change, the new tests must fail before the implementation. |
 | converge | model + script | A bounded loop. Each pass has a fresh context and reads `progress.md`. Scripts run the tamper guard, autoformat, the secret and size checks, and all gates. The loop ends only when every gate passes. |
 | review | model + script | An independent reviewer reads the spec, the traceability and every diff. A script drops findings about files outside the diff. |
+| security_review | model + script | An independent security reviewer reads every diff. Blocker and major findings always go back to converge. A script drops findings about files outside the diff. |
 | pr | script | Opens one PR per changed repo, with the requirements, the traceability and the gates. |
 | ci / ci_fix | script / model | Waits for continuous integration (CI). Runs two converge passes on a failure. |
 | finish | script | Marks the PRs ready and sets `bship:ready`. |
@@ -58,6 +61,7 @@ The end-to-end (e2e) tests run at two levels. The first level is the application
 | integration | When the repo has integration tests. |
 | e2e-api | When the spec has `@api` scenarios or the issue changes an endpoint. |
 | e2e-ui | When the spec says the issue changes the UI. |
+| deps | When the diff changes a dependency manifest. Fails on a high or critical vulnerability. |
 
 ## Spec-driven development
 
@@ -85,11 +89,11 @@ A script, not the model, rejects docs_or_config when a planned file is code.
 
 The spec stage uses `sonnet`. If the spec stage rates the issue `complex`, `opus` specifies the issue again. Use the tier table to set the model for each stage.
 
-| Complexity | implement | fix | review | tests |
-| --- | --- | --- | --- | --- |
-| simple | haiku | haiku | sonnet | haiku |
-| medium | sonnet | sonnet | opus | sonnet |
-| complex | opus | opus | opus | opus |
+| Complexity | implement | fix | review | tests | security |
+| --- | --- | --- | --- | --- | --- |
+| simple | haiku | haiku | sonnet | haiku | sonnet |
+| medium | sonnet | sonnet | opus | sonnet | opus |
+| complex | opus | opus | opus | opus | opus |
 
 Change the tiers in `[models.tiers.*]`. Use `--complexity` to force a tier.
 
@@ -117,10 +121,13 @@ bship spec repo#12                 # write and lint the spec only
 bship run repo#12                  # run one issue
 bship run repo#12 --until gated    # stop after the gates
 bship run repo#12 --fresh          # start again
+bship run repo#12 --no-wait        # do not wait for a usage limit to reset
 bship queue repo#12                # add the "bship" label
 bship watch --interval 300         # process every labeled issue
 bship graph --project tsqr         # print the graph as Mermaid
 bship status
+bship cost                         # spent today and in total, from the ledger
+bship notify-test                  # send one test notification
 bship propose-tests --apply        # open issues to add integration tests
 ```
 
@@ -136,7 +143,7 @@ Copy `contrib/bship-watch.service` to `~/.config/systemd/user/`. Then run `syste
 
 `bship init` detects .NET, Node, Python, Go, Rust, Maven and Gradle and writes preset gates. Set `gates = "auto"` to use the presets.
 
-The `[project.e2e]` table sets the e2e suite. `repo` sets the repository that holds the suite. An empty value means the suite is in the same repo. `up` starts the stack and prints lines `BSHIP_ENV KEY=VALUE`. `down` stops the stack. `api` and `ui` run the tagged tests.
+The `[project.e2e]` table sets the e2e suite. `repo` sets the repository that holds the suite. An empty value means the suite is in the same repo. Each repo can override any key in `[project.e2e.repos."<repo>"]`. Lists replace the default and `env` merges. Set `enabled = false` to turn e2e off for a repo. The text `{repo}` and `{sln_name}` (the solution name of the repo) work in `features_dir`, `hint` and the commands. `up` starts the stack and prints lines `BSHIP_ENV KEY=VALUE`. `down` stops the stack. `api` and `ui` run the tagged tests.
 
 ```toml
 [project.e2e]
@@ -148,7 +155,21 @@ api = ["npx playwright test --grep @api"]
 ui = ["npx playwright test --grep @ui"]
 ```
 
-For tsqr, the suite is `lstbob/tsqr-e2e` with Reqnroll and Playwright. For a JavaScript project, `playwright-bdd` is a good fit.
+For tsqr, each repo owns its e2e suite. The .NET repos use Reqnroll, `tsqr-ui` uses `playwright-bdd`, and `tsqr-deploy` uses shell checks. The stack scripts are in `tsqr-deploy/e2e`.
+
+`test_support_globs` lists files such as solution and test project files. The tests-first guard keeps them, and the tamper guard does not lock them.
+
+## Git flow
+
+`branching` in the project table is `gitflow` (default) or `trunk`. In the git flow, a feature branch and a bugfix branch start from `develop`. A hotfix branch starts from `main`. A `[Hotfix]` PR tells the reviewer to merge `main` back into `develop`. If `develop` does not exist, bship uses `main` and logs a warning. In `trunk`, every branch starts from `main`. A separate e2e repo gets the branch `<kind>/<issue repo>-<number>-<slug>`. A PR belongs to bship when its body has the text `shipped by bship`.
+
+## Usage limits
+
+A usage limit of Claude Code is a wait, not a failure. The run stops in the stage `waiting` and saves `resume_after`. `bship run` sleeps until the reset and runs again, at most 3 times. Use `--no-wait` to stop at once. The watcher skips a waiting run until the reset. If all runs wait, it sleeps until the first reset. `limit_fallback_wait_minutes` (60) sets the wait when the reset time is unknown.
+
+## Notifications
+
+The `[notify]` table in the main config sets who gets a message. `on` lists the events: `needs_human`, `failed`, `circuit_open`, `daily_budget`, `done`, `waiting_limit`. bship starts the workflow `.github/workflows/notify.yml` of `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. `command` is an optional shell hook. It gets `BSHIP_NOTIFY_TITLE`, `BSHIP_NOTIFY_BODY` and the body on stdin. bship does not send the same event for the same run twice in 24 hours. Run `bship notify-test` to test the setup.
 
 The `[project.graph]` table changes the graph. The example skips the spec gate and adds a license check after converge.
 
@@ -160,13 +181,24 @@ extra = [{ after = "converge", name = "license-check", run = ["..."] }]
 
 ## Limits
 
+- `max_budget_usd`: 8 (per agent call; 0 = off)
+- `max_cost_usd_per_issue`: 25
+- `max_run_minutes`: 180 (active time of one run; 0 = off)
+- `max_cost_usd_per_day` in `[factory]`: 150 (0 = off)
+- `max_consecutive_failures` in `[factory]`: 3 (0 = off)
 - `max_converge_iterations`: 6
 - `max_review_rounds`: 3
+- `max_security_rounds`: 2
+- `limit_fallback_wait_minutes`: 60
 - `max_spec_fixes`: 2
 - `max_node_visits`: 12
-- `max_cost_usd_per_issue`: 25
 - `max_diff_lines`: 1500
 
+The ledger (`ledger.jsonl` in the work folder) records the cost of each agent call. Use `bship cost` to read it.
+When the daily budget is used, the run waits and continues the next day.
+Time that a run spends in the `waiting` stage does not count toward `max_run_minutes`.
+When the watcher sees `max_consecutive_failures` failed or stopped runs in a row, it writes `circuit-open` in the work folder and stops with exit code 3.
+Start it again with `bship watch --reset-circuit`.
 A loop also stops when a fix makes no progress.
 
 ## Use it in CI

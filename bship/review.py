@@ -27,16 +27,37 @@ def _cell(text: str) -> str:
     return str(text).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
 
-def render_markdown(review: dict, round_no: int, model: str) -> str:
+def security_actionable(findings: list[dict], fix_severities: list[str]) -> list[dict]:
+    return actionable(findings, sorted({*fix_severities, "blocker", "major"}))
+
+
+def render_markdown(review: dict, round_no: int, model: str, title: str = "bship review") -> str:
     findings = review.get("findings", [])
     lines = [
-        f"### bship review — round {round_no} ({model})",
+        f"### {title} — round {round_no} ({model})",
         "",
         f"**Verdict:** {review.get('verdict', '')} · {len(findings)} finding(s)",
         "",
         review.get("summary", ""),
         "",
     ]
+    lines += _findings_table(findings)
+    return "\n".join(lines) + "\n"
+
+
+def render_security_section(review: dict) -> str:
+    findings = review.get("findings", [])
+    lines = [
+        "## Security review",
+        "",
+        f"**Verdict:** {review.get('verdict', '')} · {len(findings)} finding(s)",
+        "",
+    ]
+    return "\n".join(lines + _findings_table(findings))
+
+
+def _findings_table(findings: list[dict]) -> list[str]:
+    lines: list[str] = []
     if findings:
         lines += ["| Severity | Location | Finding |", "|---|---|---|"]
         for f in findings:
@@ -47,7 +68,7 @@ def render_markdown(review: dict, round_no: int, model: str) -> str:
             )
     else:
         lines.append("No findings.")
-    return "\n".join(lines) + "\n"
+    return lines
 
 
 def render_fix_list(findings: list[dict]) -> str:

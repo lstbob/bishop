@@ -6,6 +6,7 @@ import re
 from bship.config import Project
 from bship.gh import Issue
 
+SHIPPED_MARKER = "shipped by bship"
 _ESTIMATE_A = re.compile(r"(?i)\*\*Estimate:\*\*\s*(\d+)\s*SP")
 _ESTIMATE_B = re.compile(r"(?i)\bestimate[:\s]+(\d+)\s*(sp|points?)\b")
 _DEPENDENCY = re.compile(
@@ -46,7 +47,7 @@ def triage(
         if dep_states.get(ref) == "OPEN":
             return "skipped", f"blocked by {ref}"
     for pr in open_prs:
-        if str(pr.get("headRefName", "")).startswith("bship/"):
+        if SHIPPED_MARKER in (pr.get("body") or ""):
             continue
         if _closes(pr.get("body", ""), issue.number):
             return "skipped", f"PR #{pr['number']} already closes this issue"

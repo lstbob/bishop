@@ -1,0 +1,17 @@
+## Corrections
+e2e test should be part of their repo not another e2e repository. 
+Playwright tests should be on the UI repo not done by C# code. 
+.net services should use gherking and reqnroll and ui tests should use playwright.
+Keep the tsqr-e2e project but it should be used to run the whole suite which should only done when deploying to production from a release branch.
+Add e2e test in each repo both the UI and .net services.
+In a microservice architecture there is rarely a need to run all services's e2e test besides production deployment so each service's pipeline should 
+only run it's own e2e tests. 
+
+
+## New
+Save to memory and to the bship system that e2e test should owned by each service (UI included) 
+Save to memory and claude.md and the bship system that I git flow is the  branching strategy.
+Save to the tsqr claude.md that the tsqr-e2e tests (which should only trigger each service's own
+e2e tests) should be only done before a production deploy. For example release/2026-12.1 or a release/0.1v branches (whatever gitflow or other industry standards recommend as branch names for release)
+
+

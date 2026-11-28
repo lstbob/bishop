@@ -12,15 +12,16 @@ def _ahead(wt, base: str) -> int:
 
 def _open(f, ctx, repo: str, wt, title: str, body: str) -> int:
     st = ctx.st
-    gitops.push(wt, st.branch)
-    return gh.find_pr(st.owner, repo, st.branch) or gh.create_pr(
-        st.owner, repo, st.branch, ctx.project.default_branch, title=title, body=body, draft=False
+    branch = ctx.branch_for(repo)
+    gitops.push(wt, branch)
+    return gh.find_pr(st.owner, repo, branch) or gh.create_pr(
+        st.owner, repo, branch, ctx.base_for(repo), title=title, body=body, draft=False
     )
 
 
 def run(f, ctx) -> str:
     st, project = ctx.st, ctx.project
-    base = project.default_branch
+    base = ctx.base
     footer = f.cfg.pr_footer
     spec = st.plan
     changed = [p for _, p in globs.changed_files(ctx.wt, base)]
@@ -35,6 +36,8 @@ def run(f, ctx) -> str:
             impl_body=st.impl.get("pr_body", ""), number=st.number, reqs=reqs, features=features,
             entries=all_entries(st), outside=outside, companion=companion,
             e2e_configured=ctx.e2e_configured, footer=footer,
+            security=st.security_reviews[-1] if st.security_reviews else None,
+            hotfix=st.kind == "hotfix",
         )
 
     main_pr = None
@@ -42,7 +45,7 @@ def run(f, ctx) -> str:
         main_pr = _open(f, ctx, st.repo, ctx.wt, title, issue_body(""))
         st.prs[st.repo] = main_pr
         st.pr = main_pr
-    if ctx.e2e_repo and _ahead(ctx.e2e_wt, base):
+    if ctx.e2e_repo and _ahead(ctx.e2e_wt, ctx.base_for(ctx.e2e_repo)):
         companion = f"{st.owner}/{st.repo}#{main_pr}" if main_pr else ""
         body = prbody.render_e2e_pr_body(
             owner=st.owner, repo=st.repo, number=st.number, features=features,

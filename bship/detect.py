@@ -2,11 +2,21 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 from bship.config import Gate
 
 SLN = "sln=$(ls *.sln *.slnx 2>/dev/null | head -1); "
+DOTNET_AUDIT = (
+    'dotnet list "$sln" package --vulnerable --include-transitive 2>&1 | tee /dev/stderr'
+    ' | grep -qE "\\b(High|Critical)\\b" && exit 1 || exit 0'
+)
+NODE_AUDIT = {
+    "npm": "npm audit --audit-level=high",
+    "pnpm": "pnpm audit --audit-level high",
+    "yarn": "yarn npm audit --severity high",
+}
 NPM_DEFAULT_TEST = 'echo "Error: no test specified"'
 
 
@@ -65,6 +75,7 @@ def _dotnet() -> list[tuple[str, str, dict]]:
         ("build", SLN + 'dotnet build "$sln" --nologo -v q', {}),
         ("unit", SLN + unit, {}),
         ("integration", SLN + integ, {"only_if_glob": "**/*Integration*.csproj"}),
+        ("deps", SLN + DOTNET_AUDIT, {"when": "deps"}),
     ]
 
 
@@ -82,6 +93,8 @@ def _node(root: Path) -> list[tuple[str, str, dict]]:
         out.append(("build", f"{pm} run build", {}))
     if "test" in scripts and scripts["test"].strip() != NPM_DEFAULT_TEST:
         out.append(("unit", f"{pm} test", {}))
+    if pm in NODE_AUDIT:
+        out.append(("deps", NODE_AUDIT[pm], {"when": "deps"}))
     return out
 
 
@@ -94,6 +107,8 @@ def _python(root: Path) -> list[tuple[str, str, dict]]:
         out.append(("unit", "python -m pytest -q", {}))
     else:
         out.append(("unit", "python -m unittest discover -q", {}))
+    if shutil.which("pip-audit"):
+        out.append(("deps", "pip-audit", {"when": "deps"}))
     return out
 
 

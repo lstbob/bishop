@@ -9,6 +9,7 @@ repos = [
 context_repos = ["tsqr-domain", "tsqr-common", "tsqr-sdlc", "tsqr-deploy"]
 context_files = ["~/dev/tsqr/CLAUDE.md"]
 skip_title_prefixes = ["[Epic]"]
+branching = "gitflow"
 forbidden_added_patterns = ["TODO", "FIXME"]
 
 [[project.gate]]
@@ -24,7 +25,7 @@ exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-sup
 
 [[project.gate]]
 name = "unit"
-run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --logger \"console;verbosity=normal\" --filter \"FullyQualifiedName!~Integration&FullyQualifiedName!~E2E\""]
+run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --logger \"console;verbosity=normal\" --filter \"FullyQualifiedName!~Integration&Category!=e2e\""]
 exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui", "tsqr-e2e"]
 retries = 1
 
@@ -35,6 +36,18 @@ exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-sup
 retries = 1
 only_if_glob = "tests/**/*Integration*.csproj"
 timeout_sec = 2400
+
+[[project.gate]]
+name = "deps"
+when = "deps"
+run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet list \"$sln\" package --vulnerable --include-transitive 2>&1 | tee /dev/stderr | grep -qE \"\\b(High|Critical)\\b\" && exit 1 || exit 0"]
+exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui", "tsqr-e2e"]
+
+[[project.gate]]
+name = "deps"
+when = "deps"
+run = ["npm audit --audit-level=high"]
+repos = ["tsqr-ui", "tsqr-support-ui"]
 
 [[project.gate]]
 name = "compose"
@@ -54,7 +67,7 @@ repos = ["tsqr-support-ui"]
 [project.test_proof]
 mode = "require"
 gate = "unit"
-test_globs = ["tests/**", "**/*Tests.cs", "**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "src/TSQR.E2E/**", "features/**"]
+test_globs = ["tests/**", "**/*Tests.cs", "**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "features/**", "e2e/**", "**/*.feature", "playwright.config.ts"]
 code_globs = ["src/**", "app/**", "lib/**", "components/**"]
 
 [project.spec]
@@ -62,17 +75,44 @@ dir = "specs"
 commit = true
 
 [project.e2e]
-repo = "tsqr-e2e"
-features_dir = "features"
-hint = "Reqnroll (Gherkin) with Microsoft.Playwright in tsqr-e2e. API steps use Playwright APIRequestContext through the gateway; UI steps use a Playwright page on the UI. Put features in features/<area>/ and step definitions in src/TSQR.E2E/Steps/. Reuse existing steps before you add new ones. Tags @api and @ui map to the test category."
+repo = ""
+features_dir = "tests/TSQR.{sln_name}.E2E/Features"
+hint = "Reqnroll (Gherkin) e2e project in this repo at tests/TSQR.{sln_name}.E2E. API steps call the gateway with HttpClient or Playwright APIRequestContext. If the project does not exist, create it from tsqr-deploy/e2e/templates/dotnet (copy, rename, add to the solution). Tags: @api and @REQ-n. Run with dotnet test --filter Category=e2e."
 needs_repos = ["*"]
-up = ["bash scripts/stack-up.sh"]
-down = ["bash scripts/stack-down.sh"]
-api = ["dotnet test TSQR.E2E.sln --nologo -v q --logger \"console;verbosity=normal\" --filter \"Category=api\""]
-ui = ["dotnet test TSQR.E2E.sln --nologo -v q --logger \"console;verbosity=normal\" --filter \"Category=ui\""]
-timeout_sec = 3000
+up = ["bash \"$BSHIP_RUN_DIR/tsqr-deploy/e2e/stack-up.sh\""]
+down = ["bash \"$BSHIP_RUN_DIR/tsqr-deploy/e2e/stack-down.sh\""]
 logs = ["docker compose -p \"$BSHIP_COMPOSE_PROJECT\" logs --no-color --tail 300"]
+api = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --logger \"console;verbosity=normal\" --filter \"Category=e2e\""]
+ui = []
+timeout_sec = 3000
 env = { BSHIP_DEPLOY_ENV = "~/dev/tsqr/tsqr-deploy/.env" }
+
+[project.e2e.repos."tsqr-ui"]
+features_dir = "e2e/features"
+hint = "Playwright with playwright-bdd (Gherkin) in TypeScript in this repo: features in e2e/features, steps in e2e/steps, config playwright.config.ts. If the setup does not exist, create it. Tags: @ui and @REQ-n. Base URL from TSQR_UI_URL."
+api = []
+ui = ["npm ci --no-audit --no-fund", "npx bddgen && npx playwright test --grep @ui"]
+env = { BSHIP_DEPLOY_ENV = "~/dev/tsqr/tsqr-deploy/.env", E2E_UI = "1" }
+
+[project.e2e.repos."tsqr-deploy"]
+features_dir = "e2e/features"
+hint = "Shell e2e checks of the stack in e2e/checks/*.sh (each prints PASS/FAIL and exits non-zero on a failure). Features in e2e/features document them."
+api = ["bash e2e/run-checks.sh"]
+
+[project.e2e.repos."tsqr-e2e"]
+enabled = false
+
+[project.e2e.repos."tsqr-common"]
+enabled = false
+
+[project.e2e.repos."tsqr-domain"]
+enabled = false
+
+[project.e2e.repos."tsqr-sdlc"]
+enabled = false
+
+[project.e2e.repos."tsqr-support-ui"]
+enabled = false
 
 [project.board]
 number = 4

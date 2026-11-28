@@ -93,7 +93,10 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
         if failed is None:
             subject = {
                 "implement": st.impl.get("commit_subject", f"Implement #{st.number}"),
-                "review": f"Address review round {st.review_round}",
+                "review": (
+                    f"Address security review round {st.security_round}" if st.findings_kind == "security"
+                    else f"Address review round {st.review_round}"
+                ),
                 "ci": "Fix CI failure",
             }[kind]
             _commit(f, ctx, subject, data.get("summary", ""))
@@ -118,7 +121,10 @@ def _fix_comment(n: int, data: dict) -> str:
 def run(f, ctx) -> str:
     st = ctx.st
     if st.findings_text:
-        trigger, findings, kind = f"AI review round {st.review_round}", st.findings_text, "review"
+        label = "AI security review round " + str(st.security_round) if st.findings_kind == "security" else (
+            f"AI review round {st.review_round}"
+        )
+        trigger, findings, kind = label, st.findings_text, "review"
         st.findings_text = ""
     else:
         trigger, findings, kind = "implement", "", "implement"

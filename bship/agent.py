@@ -1,11 +1,15 @@
 """Claude Code subprocess wrapper with structured output."""
 from __future__ import annotations
 
+import copy
 import json
 import os
+import re
 import subprocess
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from bship import shell
 from bship.config import Config
@@ -29,6 +33,54 @@ class AgentResult:
 
 class AgentError(RuntimeError):
     pass
+
+
+class UsageLimit(AgentError):
+    def __init__(self, reset_at: datetime | None, message: str, kind: str = ""):
+        super().__init__(message)
+        self.reset_at = reset_at
+        self.message = message
+        self.kind = kind
+
+
+LIMIT_RE = re.compile(
+    r"(?i)you(?:'|’)ve hit your ([\w -]+?) limit\s*[·.\-]\s*resets\s+(?:at\s+)?"
+    r"([0-9]{1,2}(?::[0-9]{2})?\s*[ap]m)(?:\s*\(([^)]+)\))?"
+)
+RATE_LIMIT_RE = re.compile(r'error type rate_limit|"type"\s*:\s*"rate_limit_error"')
+_CLOCK_RE = re.compile(r"(?i)^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])m\s*$")
+
+
+def parse_reset(text_time: str, tz_name: str | None, now: datetime) -> datetime:
+    match = _CLOCK_RE.match(text_time)
+    if not match:
+        raise ValueError(f"unknown reset time {text_time!r}")
+    hour = int(match.group(1)) % 12 + (12 if match.group(3).lower() == "p" else 0)
+    minute = int(match.group(2) or 0)
+    zone = None
+    if tz_name:
+        try:
+            zone = ZoneInfo(tz_name.strip())
+        except (KeyError, ValueError, OSError):
+            zone = None
+    local = now.astimezone(zone) if zone else now.astimezone()
+    reset = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return reset if reset > local else reset + timedelta(days=1)
+
+
+def find_usage_limit(texts: list[str], fallback_minutes: int, now: datetime) -> UsageLimit | None:
+    for text in texts:
+        match = LIMIT_RE.search(text or "")
+        if match:
+            try:
+                reset = parse_reset(match.group(2), match.group(3), now)
+            except ValueError:
+                reset = now + timedelta(minutes=fallback_minutes)
+            return UsageLimit(reset, match.group(0), match.group(1).strip())
+    for text in texts:
+        if RATE_LIMIT_RE.search(text or ""):
+            return UsageLimit(now + timedelta(minutes=fallback_minutes), "rate limit", "rate")
+    return None
 
 
 def _str_array() -> dict:
@@ -125,6 +177,11 @@ IMPL_SCHEMA = {
     },
 }
 
+_CATEGORIES = [
+    "authn", "authz", "tenancy", "injection", "secrets", "validation", "crypto",
+    "dependencies", "transport", "other",
+]
+
 REVIEW_SCHEMA = {
     "type": "object",
     "required": ["verdict", "summary", "findings"],
@@ -147,6 +204,11 @@ REVIEW_SCHEMA = {
             },
         },
     },
+}
+
+SECURITY_SCHEMA = copy.deepcopy(REVIEW_SCHEMA)
+SECURITY_SCHEMA["properties"]["findings"]["items"]["properties"]["category"] = {
+    "type": "string", "enum": _CATEGORIES,
 }
 
 FIX_SCHEMA = {
@@ -211,14 +273,22 @@ def call(
 
     log_path.write_text(proc.stdout if proc.stdout else (proc.stderr or ""))
     failure = f"{role} agent failed: "
+
+    def fail(detail: str) -> AgentError:
+        found = find_usage_limit(
+            [proc.stdout or "", proc.stderr or ""], cfg.limits.limit_fallback_wait_minutes,
+            datetime.now().astimezone(),
+        )
+        return found or AgentError(failure + shell.tail(detail, 30))
+
     if proc.returncode != 0:
-        raise AgentError(failure + shell.tail(proc.stderr or proc.stdout or "", 30))
+        raise fail(proc.stderr or proc.stdout or "")
     try:
         raw = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
-        raise AgentError(failure + shell.tail(proc.stdout or proc.stderr or "", 30)) from exc
+        raise fail(proc.stdout or proc.stderr or "") from exc
     if not isinstance(raw, dict) or raw.get("is_error") or not isinstance(raw.get("structured_output"), dict):
-        raise AgentError(failure + shell.tail(proc.stdout or "", 30))
+        raise fail(proc.stdout or "")
     return AgentResult(
         data=raw["structured_output"],
         text=raw.get("result", ""),

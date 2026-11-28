@@ -33,7 +33,7 @@ def prompt_values(f, ctx, **extra: str) -> dict[str, str]:
         "issue_title": ctx.issue.title if ctx.issue else "",
         "issue_body": ctx.issue.body if ctx.issue else "",
         "branch": st.branch,
-        "base": project.default_branch,
+        "base": ctx.base,
         "run_dir": str(ctx.rd),
         "context_repos": ", ".join(project.context_repos) or "none",
         "verify_commands": bullets(shown),
@@ -47,7 +47,7 @@ def prompt_values(f, ctx, **extra: str) -> dict[str, str]:
         "context": context_mod.cut(text),
         "test_globs": ", ".join(project.test_proof.test_globs),
         "e2e_root": str(ctx.e2e_wt or ctx.wt),
-        "e2e_hint": project.e2e.hint if ctx.e2e_configured and project.e2e.hint else NO_E2E_HINT,
+        "e2e_hint": ctx.e2e.hint if ctx.e2e_configured and ctx.e2e.hint else NO_E2E_HINT,
         "worktrees": bullets([str(p) for p in ctx.writable().values()]),
         "traceability": speclint.render_traceability(
             speclint.traceability(reqs, features), prbody.level_results(all_entries(st))

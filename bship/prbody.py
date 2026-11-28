@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from bship import review, speclint
 
+HOTFIX_NOTE = "After the merge, merge main back into develop (git flow hotfix)."
 LEVEL_GATES = {"unit": "unit", "api": "e2e-api", "ui": "e2e-ui"}
 
 
@@ -25,6 +26,7 @@ def level_results(entries: list[dict]) -> dict[str, str]:
 def render_issue_pr_body(
     *, impl_body: str, number: int, reqs: list[dict], features: list[dict], entries: list[dict],
     outside: list[str], companion: str, e2e_configured: bool, footer: str,
+    security: dict | None = None, hotfix: bool = False,
 ) -> str:
     rows = speclint.traceability(reqs, features)
     parts = [impl_body.strip(), f"Closes #{number}"]
@@ -36,11 +38,15 @@ def render_issue_pr_body(
     )
     gates = review.render_gates_table(entries).replace("**bship gates**", "## Gates", 1)
     parts.append(gates)
+    if security:
+        parts.append(review.render_security_section(security))
     if not e2e_configured:
         parts.append("e2e not configured")
     if outside:
         parts.append("## Files outside the plan\n\n" + "\n".join(f"- `{p}`" for p in outside))
     parts.append("---\n" + footer)
+    if hotfix:
+        parts.append(HOTFIX_NOTE)
     return "\n\n".join(parts)
 
 

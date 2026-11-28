@@ -3,10 +3,14 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+import time
 from datetime import datetime
 from typing import Callable
 
 from bship import state
+
+
+clock = time.monotonic
 
 
 class Stop(Exception):
@@ -76,12 +80,25 @@ class Graph:
         st = ctx.st
         limit = f.cfg.limits.max_node_visits
         node = resume_from if resume_from in self.nodes else self.start
+        max_minutes = f.cfg.limits.max_run_minutes
         while node != "END":
+            if max_minutes:
+                used = st.active_seconds + (clock() - ctx.entered_at)
+                if used > max_minutes * 60:
+                    raise Stop(
+                        "needs_human",
+                        f"the run used {int(used // 60)} minutes, above the limit of {max_minutes}",
+                    )
             current = self.nodes[node]
             st.visits[node] = st.visits.get(node, 0) + 1
             if st.visits[node] > limit:
                 raise Stop("needs_human", f"node {node} ran {st.visits[node] - 1} times")
-            label = current.fn(f, ctx) or "ok"
+            try:
+                label = current.fn(f, ctx) or "ok"
+            except Stop as stop:
+                if stop.stage == "waiting":
+                    st.visits[node] -= 1
+                raise
             nxt = self.next_node(node, label)
             if nxt is None:
                 raise RuntimeError(f"no edge {node} --{label}-->")
@@ -135,6 +152,7 @@ TOPOLOGY: list[tuple[str, str, str | None]] = [
     ("red_check", "script", "tests_written"),
     ("converge", "model", "gated"),
     ("review", "model", "reviewed"),
+    ("security_review", "model", None),
     ("pr", "script", "pr_open"),
     ("ci", "script", "ci_passed"),
     ("ci_fix", "model", None),
@@ -150,7 +168,8 @@ DEFAULT_EDGES = [
     Edge("tests_first", "ok", "red_check"), Edge("tests_first", "skip", "converge"),
     Edge("red_check", "not_red", "tests_first"), Edge("red_check", "ok", "converge"),
     Edge("converge", "ok", "review"),
-    Edge("review", "findings", "converge"), Edge("review", "ok", "pr"),
+    Edge("review", "findings", "converge"), Edge("review", "ok", "security_review"),
+    Edge("security_review", "findings", "converge"), Edge("security_review", "ok", "pr"),
     Edge("pr", "ok", "ci"), Edge("ci", "failed", "ci_fix"), Edge("ci_fix", "ok", "ci"),
     Edge("ci", "ok", "finish"), Edge("finish", "ok", "END"),
 ]

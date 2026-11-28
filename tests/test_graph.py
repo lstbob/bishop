@@ -10,8 +10,8 @@ from bship.state import RunState
 
 
 def fixture(tmp, max_visits=12):
-    f = SimpleNamespace(cfg=SimpleNamespace(limits=SimpleNamespace(max_node_visits=max_visits)))
-    ctx = SimpleNamespace(st=RunState("o", "r", 1), rd=Path(tmp))
+    f = SimpleNamespace(cfg=SimpleNamespace(limits=SimpleNamespace(max_node_visits=max_visits, max_run_minutes=0)))
+    ctx = SimpleNamespace(st=RunState("o", "r", 1), rd=Path(tmp), entered_at=0.0)
     return f, ctx
 
 
