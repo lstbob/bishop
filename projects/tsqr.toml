@@ -24,13 +24,13 @@ exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-sup
 
 [[project.gate]]
 name = "unit"
-run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --filter \"FullyQualifiedName!~Integration&FullyQualifiedName!~E2E\""]
+run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --logger \"console;verbosity=normal\" --filter \"FullyQualifiedName!~Integration&FullyQualifiedName!~E2E\""]
 exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui", "tsqr-e2e"]
 retries = 1
 
 [[project.gate]]
 name = "integration"
-run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --filter \"FullyQualifiedName~Integration\""]
+run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --logger \"console;verbosity=normal\" --filter \"FullyQualifiedName~Integration\""]
 exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui", "tsqr-e2e"]
 retries = 1
 only_if_glob = "tests/**/*Integration*.csproj"
@@ -68,9 +68,10 @@ hint = "Reqnroll (Gherkin) with Microsoft.Playwright in tsqr-e2e. API steps use 
 needs_repos = ["*"]
 up = ["bash scripts/stack-up.sh"]
 down = ["bash scripts/stack-down.sh"]
-api = ["dotnet test TSQR.E2E.sln --nologo -v q --filter \"Category=api\""]
-ui = ["dotnet test TSQR.E2E.sln --nologo -v q --filter \"Category=ui\""]
+api = ["dotnet test TSQR.E2E.sln --nologo -v q --logger \"console;verbosity=normal\" --filter \"Category=api\""]
+ui = ["dotnet test TSQR.E2E.sln --nologo -v q --logger \"console;verbosity=normal\" --filter \"Category=ui\""]
 timeout_sec = 3000
+logs = ["docker compose -p \"$BSHIP_COMPOSE_PROJECT\" logs --no-color --tail 300"]
 env = { BSHIP_DEPLOY_ENV = "~/dev/tsqr/tsqr-deploy/.env" }
 
 [project.board]

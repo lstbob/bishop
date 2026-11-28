@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 
-from bship import agent, gates, gitops, guards, review, state
+from bship import shell, agent, gates, gitops, guards, review, state
 from bship.graph import Stop
 from bship.stages import gates as gate_stage
 from bship.stages import tests_first
@@ -53,10 +53,12 @@ def _commit(f, ctx, subject: str, body: str) -> None:
 
 
 def failure_findings(failed: dict) -> str:
-    text = (
-        f"The {failed['gate']} gate failed. Command `{failed['cmd']}` exited with {failed['code']}. "
-        f"Output tail:\n```\n{failed['tail']}\n```"
-    )
+    text = f"The {failed['gate']} gate failed. Command `{failed['cmd']}` exited with {failed['code']}."
+    if failed.get("excerpt"):
+        text += f"\n\nError lines that bship found in the output:\n```\n{failed['excerpt']}\n```"
+    if failed.get("service_logs"):
+        text += f"\n\nWarnings and errors from the service logs:\n```\n{failed['service_logs']}\n```"
+    text += f"\n\nOutput tail:\n```\n{shell.tail(failed.get('tail', ''), 60)}\n```"
     if failed["gate"].startswith("e2e"):
         text += "\n\nThe e2e gate starts the full stack; you cannot run it. Fix the cause from the log."
     return text
