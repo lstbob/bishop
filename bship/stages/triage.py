@@ -15,6 +15,8 @@ def run(f, ctx) -> str:
         states[ref] = gh.issue_state(owner, repo, number)
     verdict, reason = rules.triage(issue, ctx.project, open_prs, states)
     st.triage = {"verdict": verdict, "reason": reason}
+    if verdict == "skipped" and reason.startswith("blocked by"):
+        raise Stop("waiting", reason)
     if verdict != "go":
         raise Stop(verdict, reason)
     return "ok"

@@ -71,6 +71,17 @@ def list_labeled(owner: str, repo: str, label: str) -> list[tuple[int, str]]:
     return [(int(i["number"]), i["title"]) for i in json.loads(out)]
 
 
+BSHIP_LABELS = {
+    "bship": ("5319e7", "Queue this issue for the bship factory"),
+    "bship:in-progress": ("fbca04", "bship is working on this issue"),
+    "bship:ready": ("0e8a16", "bship opened a reviewed PR that waits for a human merge"),
+    "bship:needs-human": ("d93f0b", "bship stopped and needs a human decision"),
+    "bship:failed": ("b60205", "bship failed; see the run log"),
+    "bship:spec-review": ("c5def5", "bship waits for a human to approve the specification"),
+    "bship:spec-approved": ("0e8a16", "A human approved the bship specification"),
+}
+
+
 def edit_labels(owner: str, repo: str, number: int, add: list[str], remove: list[str]) -> None:
     if not add and not remove:
         return
@@ -79,7 +90,14 @@ def edit_labels(owner: str, repo: str, number: int, add: list[str], remove: list
         args += ["--add-label", ",".join(add)]
     if remove:
         args += ["--remove-label", ",".join(remove)]
-    _gh(args)
+    try:
+        _gh(args)
+    except CommandError as exc:
+        missing = [a for a in add if a in BSHIP_LABELS and f"'{a}' not found" in str(exc)]
+        if not missing:
+            raise
+        ensure_labels(owner, repo, {name: BSHIP_LABELS[name] for name in missing})
+        _gh(args)
 
 
 def ensure_labels(owner: str, repo: str, labels: dict[str, tuple[str, str]]) -> None:

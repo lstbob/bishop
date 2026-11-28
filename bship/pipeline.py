@@ -13,15 +13,7 @@ from bship.config import Config, Project
 from bship.graph import Stop
 from bship.state import RunState
 
-LABELS = {
-    "bship": ("5319e7", "Queue this issue for the bship factory"),
-    "bship:in-progress": ("fbca04", "bship is working on this issue"),
-    "bship:ready": ("0e8a16", "bship opened a reviewed PR that waits for a human merge"),
-    "bship:needs-human": ("d93f0b", "bship stopped and needs a human decision"),
-    "bship:failed": ("b60205", "bship failed; see the run log"),
-    "bship:spec-review": ("c5def5", "bship waits for a human to approve the specification"),
-    "bship:spec-approved": ("0e8a16", "A human approved the bship specification"),
-}
+LABELS = gh.BSHIP_LABELS
 
 __all__ = ["Stop", "Ctx", "Factory", "LABELS"]
 
@@ -85,6 +77,7 @@ class Factory:
     def run_issue(
         self, owner: str, repo: str, number: int, fresh: bool = False,
         complexity: str | None = None, until: str | None = None, spec_only: bool = False,
+        retry: bool = False,
     ) -> RunState:
         from bship import stages
         cfg = self.cfg
@@ -93,6 +86,10 @@ class Factory:
         if fresh:
             self._remove_run(owner, repo, number, project)
         st = state.load(rd) or RunState(owner, repo, number)
+        if retry and st.stage in ("failed", "needs_human") and st.node:
+            st.stage = state.last_checkpoint(st)
+            st.claimed = False
+            self._log(st, f"retry from node {st.node}")
         if st.stage in state.TERMINAL and not fresh:
             self._log(st, f"already {st.stage}; use --fresh to rerun")
             return st
@@ -100,7 +97,7 @@ class Factory:
         st.visits = {}
         try:
             ctx.issue = gh.get_issue(owner, repo, number)
-            if st.stage != "new":
+            if st.stage not in ("new", "waiting") or st.node not in ("", "triage", None):
                 self.claim(ctx)
             stages.default_graph(project).run(self, ctx, st.node or None, "specified" if spec_only else until)
         except Stop as stop:
@@ -201,11 +198,11 @@ class Factory:
 
     def run_many(
         self, refs: list[tuple[str, str, int]], fresh: bool = False,
-        complexity: str | None = None, until: str | None = None,
+        complexity: str | None = None, until: str | None = None, retry: bool = False,
     ) -> list[RunState | None]:
         def one(ref: tuple[str, str, int]) -> RunState | None:
             try:
-                return self.run_issue(*ref, fresh=fresh, complexity=complexity, until=until)
+                return self.run_issue(*ref, fresh=fresh, complexity=complexity, until=until, retry=retry)
             except Exception as exc:
                 self._log_plain(f"[{ref[1]}#{ref[2]}] error: {exc}")
                 return None
