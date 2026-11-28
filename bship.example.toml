@@ -1,0 +1,38 @@
+include = ["projects/tsqr.toml"]
+
+[factory]
+workdir = "~/.bship"
+max_parallel = 2
+trigger_label = "bship"
+auto_merge = false
+fix_severities = ["blocker", "major", "minor"]
+commit_trailer = "Co-Authored-By: Claude <noreply@anthropic.com>"
+
+[models]
+plan = "sonnet"
+plan_escalate = "opus"
+
+[models.tiers.simple]
+implement = "haiku"
+fix = "haiku"
+review = "sonnet"
+
+[models.tiers.medium]
+implement = "sonnet"
+fix = "sonnet"
+review = "opus"
+
+[models.tiers.complex]
+implement = "opus"
+fix = "opus"
+review = "opus"
+
+[limits]
+max_verify_attempts = 3
+max_review_rounds = 3
+max_ci_rounds = 2
+stage_timeout_sec = 3600
+
+[agent]
+permission_mode = "auto"
+effort = "high"

@@ -1,0 +1,13 @@
+[Unit]
+Description=bship software factory watcher
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/dev/bship
+ExecStart=/usr/bin/env python3 -m bship watch --interval 300
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=default.target

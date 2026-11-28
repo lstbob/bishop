@@ -1,0 +1,32 @@
+[[project]]
+name = "tsqr"
+owner = "lstbob"
+repos = [
+  "tsqr-autheo", "tsqr-common", "tsqr-communities", "tsqr-deploy", "tsqr-domain",
+  "tsqr-gateway", "tsqr-identity", "tsqr-learning", "tsqr-sdlc", "tsqr-soup-kitchen",
+  "tsqr-support", "tsqr-support-ui", "tsqr-tool-lib", "tsqr-ui",
+]
+context_repos = ["tsqr-domain", "tsqr-common", "tsqr-sdlc", "tsqr-deploy"]
+context_files = ["~/dev/tsqr/CLAUDE.md"]
+skip_title_prefixes = ["[Epic]"]
+forbidden_added_patterns = ["TODO", "FIXME"]
+
+[project.verify]
+default = [
+  "sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet build \"$sln\" --nologo -v q",
+  "sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q",
+]
+
+[project.verify.repos]
+"tsqr-domain" = []
+"tsqr-sdlc" = []
+"tsqr-deploy" = ["docker compose config -q"]
+"tsqr-ui" = ["npm ci --no-audit --no-fund", "npm run lint", "npm run build"]
+"tsqr-support-ui" = ["npm ci --no-audit --no-fund", "npm run build"]
+
+[project.board]
+number = 4
+owner = "lstbob"
+status_field = "Status"
+in_progress = "In progress"
+in_review = "In review"

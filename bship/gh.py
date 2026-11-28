@@ -1,0 +1,206 @@
+"""GitHub access through the gh CLI."""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+
+from bship import shell
+from bship.shell import CommandError
+
+GH = "gh"
+
+
+@dataclass
+class Issue:
+    owner: str
+    repo: str
+    number: int
+    title: str
+    body: str
+    labels: list[str]
+    url: str
+    state: str
+
+
+_URL_RE = re.compile(r"^https://github\.com/([^/\s]+)/([^/\s]+)/issues/(\d+)/?$")
+_FULL_RE = re.compile(r"^([^/\s#]+)/([^/\s#]+)#(\d+)$")
+_SHORT_RE = re.compile(r"^([^/\s#]+)#(\d+)$")
+
+
+def parse_ref(ref: str, default_owner: str | None) -> tuple[str, str, int]:
+    ref = ref.strip()
+    if m := _URL_RE.match(ref):
+        return m.group(1), m.group(2), int(m.group(3))
+    if m := _FULL_RE.match(ref):
+        return m.group(1), m.group(2), int(m.group(3))
+    if m := _SHORT_RE.match(ref):
+        if not default_owner:
+            raise ValueError(f"bad issue ref: {ref}")
+        return default_owner, m.group(1), int(m.group(2))
+    raise ValueError(f"bad issue ref: {ref}")
+
+
+def _gh(args: list[str], **kwargs) -> str:
+    return shell.run([GH, *args], **kwargs).stdout
+
+
+def get_issue(owner: str, repo: str, number: int) -> Issue:
+    out = _gh([
+        "issue", "view", str(number), "-R", f"{owner}/{repo}",
+        "--json", "number,title,body,labels,url,state",
+    ])
+    data = json.loads(out)
+    return Issue(
+        owner=owner,
+        repo=repo,
+        number=int(data["number"]),
+        title=data["title"],
+        body=data.get("body") or "",
+        labels=[label["name"] for label in data.get("labels", [])],
+        url=data["url"],
+        state=data["state"],
+    )
+
+
+def list_labeled(owner: str, repo: str, label: str) -> list[tuple[int, str]]:
+    out = _gh([
+        "issue", "list", "-R", f"{owner}/{repo}", "--label", label,
+        "--state", "open", "--json", "number,title", "--limit", "100",
+    ])
+    return [(int(i["number"]), i["title"]) for i in json.loads(out)]
+
+
+def edit_labels(owner: str, repo: str, number: int, add: list[str], remove: list[str]) -> None:
+    if not add and not remove:
+        return
+    args = ["issue", "edit", str(number), "-R", f"{owner}/{repo}"]
+    if add:
+        args += ["--add-label", ",".join(add)]
+    if remove:
+        args += ["--remove-label", ",".join(remove)]
+    _gh(args)
+
+
+def ensure_labels(owner: str, repo: str, labels: dict[str, tuple[str, str]]) -> None:
+    for name, (color, description) in labels.items():
+        _gh([
+            "label", "create", name, "-R", f"{owner}/{repo}",
+            "--color", color, "--description", description, "--force",
+        ])
+
+
+def comment(owner: str, repo: str, number: int, body: str) -> None:
+    _gh(["issue", "comment", str(number), "-R", f"{owner}/{repo}", "--body-file", "-"], input=body)
+
+
+def create_pr(
+    owner: str, repo: str, head: str, base: str, title: str, body: str, draft: bool = True
+) -> int:
+    args = [
+        "pr", "create", "-R", f"{owner}/{repo}", "--head", head, "--base", base,
+        "--title", title, "--body-file", "-",
+    ]
+    if draft:
+        args.append("--draft")
+    out = _gh(args, input=body).strip()
+    return int(out.rsplit("/", 1)[-1])
+
+
+def find_pr(owner: str, repo: str, head: str) -> int | None:
+    out = _gh([
+        "pr", "list", "-R", f"{owner}/{repo}", "--head", head,
+        "--state", "open", "--json", "number",
+    ])
+    items = json.loads(out)
+    return int(items[0]["number"]) if items else None
+
+
+def pr_ready(owner: str, repo: str, pr: int) -> None:
+    _gh(["pr", "ready", str(pr), "-R", f"{owner}/{repo}"])
+
+
+def pr_merge_auto(owner: str, repo: str, pr: int) -> None:
+    _gh(["pr", "merge", str(pr), "-R", f"{owner}/{repo}", "--squash", "--auto"])
+
+
+def pr_checks(owner: str, repo: str, pr: int) -> list[dict]:
+    proc = shell.run(
+        [GH, "pr", "checks", str(pr), "-R", f"{owner}/{repo}", "--json", "name,state,bucket,link"],
+        check=False,
+    )
+    try:
+        data = json.loads(proc.stdout)
+    except (json.JSONDecodeError, TypeError):
+        data = None
+    if isinstance(data, list):
+        return data
+    combined = (proc.stdout or "") + (proc.stderr or "")
+    if proc.returncode != 0:
+        if "no checks reported" in combined:
+            return []
+        raise CommandError([GH, "pr", "checks", str(pr)], proc.returncode, proc.stdout or "", proc.stderr or "")
+    return []
+
+
+def failed_run_logs(owner: str, repo: str, branch: str, max_lines: int = 300) -> str:
+    out = _gh([
+        "run", "list", "-R", f"{owner}/{repo}", "--branch", branch,
+        "--json", "databaseId,conclusion,status", "--limit", "10",
+    ])
+    parts: list[str] = []
+    for run in json.loads(out):
+        if run.get("conclusion") != "failure":
+            continue
+        proc = shell.run(
+            [GH, "run", "view", str(run["databaseId"]), "-R", f"{owner}/{repo}", "--log-failed"],
+            check=False,
+        )
+        parts.append(proc.stdout or "")
+    return shell.tail("\n".join(parts), max_lines)
+
+
+def checks_summary(checks: list[dict]) -> str:
+    if not checks:
+        return "none"
+    buckets = [c.get("bucket") for c in checks]
+    if any(b in ("fail", "cancel") for b in buckets):
+        return "fail"
+    if any(b == "pending" for b in buckets):
+        return "pending"
+    return "pass"
+
+
+def board_set_status(
+    owner_login: str, board_number: int, issue_url: str, field_name: str, option_name: str
+) -> bool:
+    try:
+        num = str(board_number)
+        project = json.loads(_gh(["project", "view", num, "--owner", owner_login, "--format", "json"]))
+        fields_data = json.loads(_gh([
+            "project", "field-list", num, "--owner", owner_login, "--format", "json", "--limit", "100",
+        ]))
+        field_id = option_id = None
+        for fld in fields_data["fields"]:
+            if fld.get("name") == field_name:
+                field_id = fld["id"]
+                for opt in fld.get("options", []):
+                    if opt.get("name") == option_name:
+                        option_id = opt["id"]
+        items = json.loads(_gh([
+            "project", "item-list", num, "--owner", owner_login, "--format", "json", "--limit", "1000",
+        ]))
+        item_id = None
+        for item in items["items"]:
+            if (item.get("content") or {}).get("url") == issue_url:
+                item_id = item["id"]
+                break
+        if not (field_id and option_id and item_id):
+            return False
+        _gh([
+            "project", "item-edit", "--id", item_id, "--project-id", project["id"],
+            "--field-id", field_id, "--single-select-option-id", option_id,
+        ])
+        return True
+    except Exception:
+        return False
