@@ -57,6 +57,30 @@ def parse_env_lines(out: str) -> dict[str, str]:
     return found
 
 
+FAILURE_LINE = re.compile(
+    r"(?i)(\berror\b|\bfail(ed|ure)?\b|exception|assert|expected|actual|traceback|panic|"
+    r"\bat [\w.<>]+\(|^\s+at |-> error|warn(ing)?:)"
+)
+LOG_LINE = re.compile(r'(?i)("LogLevel":"(Warning|Error|Critical)"|\b(error|exception|fatal|panic)\b)')
+
+
+def failure_excerpt(out: str, max_lines: int = 80, context: int = 2) -> str:
+    lines = out.splitlines()
+    keep: set[int] = set()
+    for i, line in enumerate(lines):
+        if FAILURE_LINE.search(line):
+            keep.update(range(max(0, i - context), min(len(lines), i + context + 1)))
+    picked = [lines[i] for i in sorted(keep)]
+    if len(picked) > max_lines:
+        picked = picked[:max_lines // 2] + ["[...]"] + picked[-max_lines // 2:]
+    return "\n".join(picked)
+
+
+def log_excerpt(out: str, max_lines: int = 40, max_chars: int = 600) -> str:
+    picked = [line[:max_chars] for line in out.splitlines() if LOG_LINE.search(line)]
+    return "\n".join(picked[-max_lines:])
+
+
 def run_commands(
     gate: Gate, cmds: list[str], wt: Path, env: dict[str, str], log=None
 ) -> list[dict]:
@@ -77,6 +101,7 @@ def run_commands(
             "cmd": cmd,
             "code": code,
             "tail": shell.tail(out, 150),
+            "excerpt": failure_excerpt(out) if code != 0 else "",
             "seconds": round(time.time() - start, 1),
             "retried": retried,
         })

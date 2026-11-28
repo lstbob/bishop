@@ -109,6 +109,7 @@ class E2ECfg:
     ui: list[str] = field(default_factory=list)
     timeout_sec: int = 2400
     env: dict[str, str] = field(default_factory=dict)
+    logs: list[str] = field(default_factory=list)
 
 
 @dataclass

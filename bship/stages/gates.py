@@ -87,6 +87,14 @@ def _start_stack(f, ctx, gate) -> tuple[dict[str, str], dict | None]:
     return extra, None
 
 
+def _service_logs(ctx, gate, extra: dict[str, str]) -> str:
+    parts = []
+    for cmd in ctx.project.e2e.logs:
+        _, out = shell.run_shell(cmd, _gate_wt(ctx, gate), 300, env=_env(ctx, gate, extra))
+        parts.append(gates.log_excerpt(out))
+    return "\n".join(p for p in parts if p)
+
+
 def _stop_stack(ctx, gate, extra: dict[str, str]) -> None:
     for cmd in ctx.project.e2e.down:
         shell.run_shell(cmd, _gate_wt(ctx, gate), ctx.project.e2e.timeout_sec, env=_env(ctx, gate, extra))
@@ -136,6 +144,8 @@ def gate_pass(f, ctx) -> tuple[list[dict], dict | None]:
             ran = gates.run_commands(gate, gate.run, _gate_wt(ctx, gate), env, lambda m: f._log(st, m))
             entries.extend(ran)
             if ran[-1]["code"] != 0:
+                if gate.cwd == "e2e":
+                    ran[-1]["service_logs"] = _service_logs(ctx, gate, stack_env or {})
                 return entries, ran[-1]
         return entries, None
     finally:
