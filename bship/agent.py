@@ -35,45 +35,87 @@ def _str_array() -> dict:
     return {"type": "array", "items": {"type": "string"}}
 
 
-PLAN_SCHEMA = {
+_TEST_ISSUES = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "required": ["file", "reason"],
+        "properties": {"file": {"type": "string"}, "reason": {"type": "string"}},
+    },
+}
+
+SPEC_SCHEMA = {
     "type": "object",
     "required": [
         "decision", "reason", "plan_markdown", "acceptance", "files", "risk",
-        "complexity", "complexity_reason", "test_strategy", "tests_to_add", "e2e_checks",
+        "complexity", "complexity_reason", "test_strategy", "tests_to_add",
+        "requirements", "features", "ui_impact", "api_impact",
     ],
     "properties": {
         "decision": {"type": "string", "enum": ["go", "needs_human"]},
-        "complexity": {"type": "string", "enum": ["simple", "medium", "complex"]},
-        "complexity_reason": {"type": "string"},
-        "test_strategy": {"type": "string", "enum": ["behaviour_change", "refactor", "docs_or_config"]},
-        "tests_to_add": _str_array(),
-        "e2e_checks": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "required": ["method", "path", "auth", "body", "expect_status", "why"],
-                "properties": {
-                    "method": {"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
-                    "path": {"type": "string"},
-                    "auth": {"type": "boolean"},
-                    "body": {"type": "string"},
-                    "expect_status": {"type": "integer"},
-                    "why": {"type": "string"},
-                },
-            },
-        },
         "reason": {"type": "string"},
         "plan_markdown": {"type": "string"},
         "acceptance": _str_array(),
         "files": _str_array(),
         "risk": {"type": "string", "enum": ["low", "medium", "high"]},
+        "complexity": {"type": "string", "enum": ["simple", "medium", "complex"]},
+        "complexity_reason": {"type": "string"},
+        "test_strategy": {"type": "string", "enum": ["behaviour_change", "refactor", "docs_or_config"]},
+        "tests_to_add": _str_array(),
+        "requirements": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id", "text", "pattern"],
+                "properties": {
+                    "id": {"type": "string", "pattern": "^REQ-\\d+$"},
+                    "text": {"type": "string"},
+                    "pattern": {
+                        "type": "string",
+                        "enum": ["ubiquitous", "event", "state", "unwanted", "optional", "complex"],
+                    },
+                },
+            },
+        },
+        "features": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["path", "content"],
+                "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+            },
+        },
+        "ui_impact": {"type": "string", "enum": ["none", "changed", "new_elements"]},
+        "api_impact": {"type": "boolean"},
+    },
+}
+
+TESTS_SCHEMA = {
+    "type": "object",
+    "required": ["status", "summary", "files", "scenario_map"],
+    "properties": {
+        "status": {"type": "string", "enum": ["done", "blocked"]},
+        "summary": {"type": "string"},
+        "files": _str_array(),
+        "scenario_map": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["scenario", "tests"],
+                "properties": {"scenario": {"type": "string"}, "tests": _str_array()},
+            },
+        },
     },
 }
 
 IMPL_SCHEMA = {
     "type": "object",
-    "required": ["status", "summary", "commit_subject", "pr_body", "tests", "notes_for_reviewer"],
+    "required": [
+        "status", "summary", "commit_subject", "pr_body", "tests", "notes_for_reviewer", "next_steps",
+    ],
     "properties": {
+        "next_steps": {"type": "string"},
+        "test_issues": _TEST_ISSUES,
         "status": {"type": "string", "enum": ["done", "blocked"]},
         "summary": {"type": "string"},
         "commit_subject": {"type": "string"},
@@ -109,8 +151,10 @@ REVIEW_SCHEMA = {
 
 FIX_SCHEMA = {
     "type": "object",
-    "required": ["status", "summary", "commit_subject", "addressed", "not_addressed"],
+    "required": ["status", "summary", "commit_subject", "addressed", "not_addressed", "next_steps"],
     "properties": {
+        "next_steps": {"type": "string"},
+        "test_issues": _TEST_ISSUES,
         "status": {"type": "string", "enum": ["done", "blocked"]},
         "summary": {"type": "string"},
         "commit_subject": {"type": "string"},

@@ -4,12 +4,18 @@ owner = "lstbob"
 repos = [
   "tsqr-autheo", "tsqr-common", "tsqr-communities", "tsqr-deploy", "tsqr-domain",
   "tsqr-gateway", "tsqr-identity", "tsqr-learning", "tsqr-sdlc", "tsqr-soup-kitchen",
-  "tsqr-support", "tsqr-support-ui", "tsqr-tool-lib", "tsqr-ui",
+  "tsqr-support", "tsqr-support-ui", "tsqr-tool-lib", "tsqr-ui", "tsqr-e2e",
 ]
 context_repos = ["tsqr-domain", "tsqr-common", "tsqr-sdlc", "tsqr-deploy"]
 context_files = ["~/dev/tsqr/CLAUDE.md"]
 skip_title_prefixes = ["[Epic]"]
 forbidden_added_patterns = ["TODO", "FIXME"]
+
+[[project.gate]]
+name = "format"
+kind = "format"
+run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet format \"$sln\" --verbosity quiet"]
+exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui"]
 
 [[project.gate]]
 name = "build"
@@ -19,22 +25,16 @@ exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-sup
 [[project.gate]]
 name = "unit"
 run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --filter \"FullyQualifiedName!~Integration&FullyQualifiedName!~E2E\""]
-exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui"]
+exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui", "tsqr-e2e"]
+retries = 1
 
 [[project.gate]]
 name = "integration"
 run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --filter \"FullyQualifiedName~Integration\""]
-exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui"]
+exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui", "tsqr-e2e"]
+retries = 1
 only_if_glob = "tests/**/*Integration*.csproj"
 timeout_sec = 2400
-
-[[project.gate]]
-name = "e2e"
-run = ["bash \"$BSHIP_PROJECT_DIR/tsqr/e2e.sh\""]
-repos = ["tsqr-autheo", "tsqr-communities", "tsqr-gateway", "tsqr-identity", "tsqr-learning", "tsqr-soup-kitchen", "tsqr-support", "tsqr-tool-lib", "tsqr-deploy"]
-needs_repos = ["*"]
-timeout_sec = 2400
-env = { BSHIP_DEPLOY_ENV = "~/dev/tsqr/tsqr-deploy/.env" }
 
 [[project.gate]]
 name = "compose"
@@ -54,8 +54,24 @@ repos = ["tsqr-support-ui"]
 [project.test_proof]
 mode = "require"
 gate = "unit"
-test_globs = ["tests/**", "**/*Tests.cs", "**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts"]
+test_globs = ["tests/**", "**/*Tests.cs", "**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "src/TSQR.E2E/**", "features/**"]
 code_globs = ["src/**", "app/**", "lib/**", "components/**"]
+
+[project.spec]
+dir = "specs"
+commit = true
+
+[project.e2e]
+repo = "tsqr-e2e"
+features_dir = "features"
+hint = "Reqnroll (Gherkin) with Microsoft.Playwright in tsqr-e2e. API steps use Playwright APIRequestContext through the gateway; UI steps use a Playwright page on the UI. Put features in features/<area>/ and step definitions in src/TSQR.E2E/Steps/. Reuse existing steps before you add new ones. Tags @api and @ui map to the test category."
+needs_repos = ["*"]
+up = ["bash scripts/stack-up.sh"]
+down = ["bash scripts/stack-down.sh"]
+api = ["dotnet test TSQR.E2E.sln --nologo -v q --filter \"Category=api\""]
+ui = ["dotnet test TSQR.E2E.sln --nologo -v q --filter \"Category=ui\""]
+timeout_sec = 3000
+env = { BSHIP_DEPLOY_ENV = "~/dev/tsqr/tsqr-deploy/.env" }
 
 [project.board]
 number = 4

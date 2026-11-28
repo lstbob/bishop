@@ -21,34 +21,40 @@ class ChecksTest(unittest.TestCase):
 
 
 class PromptTest(unittest.TestCase):
-    def test_render(self):
-        values = dict(
-            owner="o", repo="r", number="1", issue_title="T", issue_body="B {{x}}",
-            branch="b", base="main", run_dir="/rd", context_repos="none", verify_commands="- none",
-        )
-        text = prompts.render("implement", **values, plan="P", acceptance="- a", files="- f",
-                              test_strategy="refactor", tests_to_add="- none")
-        self.assertIn("Test strategy: refactor", text)
-        text = prompts.render("plan", **values)
-        self.assertIn("# Plan the work for o/r#1", text)
-        self.assertIn("B {{x}}", text)
-
     def test_missing_key(self):
         with self.assertRaises(KeyError):
-            prompts.render("plan", owner="o")
+            prompts.render("spec", owner="o")
+
+    def test_value_is_not_rescanned(self):
+        text = prompts.render("tests", **{**ALL_VALUES, "requirements": "{{x}}"})
+        self.assertIn("{{x}}", text)
+
+
+ALL_VALUES = {k: "v" for k in (
+    "owner repo number issue_title issue_body branch base run_dir context_repos verify_commands plan "
+    "acceptance files test_strategy tests_to_add requirements features context test_globs e2e_root "
+    "e2e_hint worktrees traceability gates_table progress iteration trigger findings impl_notes round "
+    "previous_reviews"
+).split()}
+
+
+class AllPromptsTest(unittest.TestCase):
+    def test_every_prompt_renders(self):
+        for name in ("spec", "tests", "implement", "converge", "review"):
+            self.assertIn("v", prompts.render(name, **ALL_VALUES))
 
 
 class StateTest(unittest.TestCase):
     def test_advance_reached(self):
         st = state.RunState("o", "r", 1)
-        self.assertFalse(st.reached("planned"))
+        self.assertFalse(st.reached("specified"))
         st.advance("implemented", "note")
-        self.assertTrue(st.reached("planned"))
+        self.assertTrue(st.reached("specified"))
         self.assertTrue(st.reached("implemented"))
         self.assertFalse(st.reached("pr_open"))
         self.assertEqual(st.history[-1]["note"], "note")
         st.advance("needs_human")
-        self.assertFalse(st.reached("planned"))
+        self.assertFalse(st.reached("specified"))
 
     def test_old_state_with_verify_loads(self):
         with tempfile.TemporaryDirectory() as d:
@@ -59,12 +65,18 @@ class StateTest(unittest.TestCase):
             loaded = state.load(rd)
             self.assertEqual(loaded.gates, [{"cmd": "x", "code": 0, "tail": ""}])
 
+    def test_v02_stage_migrates(self):
+        with tempfile.TemporaryDirectory() as d:
+            rd = Path(d)
+            (rd / "state.json").write_text('{"owner": "o", "repo": "r", "number": 1, "stage": "planned"}')
+            self.assertEqual(state.load(rd).stage, "specified")
+
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as d:
             rd = state.run_dir(Path(d), "o", "r", 5)
             self.assertIsNone(state.load(rd))
             st = state.RunState("o", "r", 5, branch="bship/5-x", pr=9, cost_usd=1.5)
-            st.advance("planned")
+            st.advance("specified")
             state.save(st, rd)
             self.assertEqual(state.load(rd), st)
             self.assertEqual(state.list_all(Path(d)), [st])

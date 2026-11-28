@@ -7,7 +7,6 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from pathlib import Path
 
 EMAIL = "admin@townssquare.local"
 PASSWORD = "ChangeMe!123"
@@ -23,7 +22,7 @@ def _check(name, method, path, auth, expect=None, max_status=None, body="", retr
     }
 
 
-def build_checks(extra: list[dict]) -> list[dict]:
+def build_checks(extra: list[dict] | None = None) -> list[dict]:
     login_body = json.dumps({"email": EMAIL, "password": PASSWORD})
     checks = [
         _check("gateway health", "GET", "/api/auth/health", False, expect=200, retry=True),
@@ -33,7 +32,7 @@ def build_checks(extra: list[dict]) -> list[dict]:
         _check("tickets list", "GET", "/api/tickets", True, max_status=500),
         _check("apps", "GET", "/api/apps", True, max_status=500),
     ]
-    for item in extra:
+    for item in extra or []:
         method = item["method"]
         path = item["path"]
         checks.append(_check(
@@ -88,14 +87,9 @@ def run_check(base: str, check: dict, token: str) -> tuple[int, str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="bship e2e smoke checks")
     parser.add_argument("--base", required=True)
-    parser.add_argument("--checks", default="")
     args = parser.parse_args(argv)
 
-    extra: list[dict] = []
-    if args.checks and Path(args.checks).is_file():
-        extra = json.loads(Path(args.checks).read_text())
-
-    checks = build_checks(extra)
+    checks = build_checks([])
     token = ""
     passed = 0
     for check in checks:

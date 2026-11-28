@@ -1,6 +1,7 @@
-"""Gate environment and command execution."""
+"""Gate environment, command execution, failure signatures."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import time
@@ -8,13 +9,17 @@ from pathlib import Path
 
 from bship import shell
 from bship.config import Gate, Project
+from bship.globs import glob_match
 
 
 def run_id(repo: str, number: int) -> str:
     return re.sub(r"[^a-z0-9-]", "-", f"{repo}-{number}".lower())
 
 
-def gate_env(gate: Gate, project: Project, rd: Path, repo: str, number: int, wt: Path) -> dict[str, str]:
+def gate_env(
+    gate: Gate, project: Project, rd: Path, repo: str, number: int, wt: Path,
+    e2e_wt: Path | None = None, extra: dict[str, str] | None = None,
+) -> dict[str, str]:
     rid = run_id(repo, number)
     values = {
         "run_dir": str(rd),
@@ -29,11 +34,13 @@ def gate_env(gate: Gate, project: Project, rd: Path, repo: str, number: int, wt:
         "BSHIP_WORKTREE": values["worktree"],
         "BSHIP_RUN_ID": rid,
         "BSHIP_PROJECT_DIR": values["project_dir"],
+        "BSHIP_E2E_WORKTREE": str(e2e_wt or wt),
     }
     for key, raw in gate.env.items():
         for name, value in values.items():
             raw = raw.replace("{" + name + "}", value)
         env[key] = os.path.expanduser(raw)
+    env.update(extra or {})
     return env
 
 
@@ -41,21 +48,61 @@ def glob_exists(wt: Path, pattern: str) -> bool:
     return next(wt.glob(pattern), None) is not None
 
 
-def run_commands(gate: Gate, wt: Path, env: dict[str, str], log=None) -> list[dict]:
-    """Run the gate commands in order; stop after the first failure."""
+def parse_env_lines(out: str) -> dict[str, str]:
+    found = {}
+    for line in out.splitlines():
+        match = re.match(r"^BSHIP_ENV\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line.strip())
+        if match:
+            found[match.group(1)] = match.group(2)
+    return found
+
+
+def run_commands(
+    gate: Gate, cmds: list[str], wt: Path, env: dict[str, str], log=None
+) -> list[dict]:
+    """Run the commands in order; rerun a failing one `gate.retries` times; stop at the first failure."""
     entries: list[dict] = []
-    for cmd in gate.run:
+    for cmd in cmds:
         if log:
             log(f"gate {gate.name}: {cmd[:60]}")
-        start = time.time()
-        code, out = shell.run_shell(cmd, wt, gate.timeout_sec, env=env)
+        retried = 0
+        while True:
+            start = time.time()
+            code, out = shell.run_shell(cmd, wt, gate.timeout_sec, env=env)
+            if code == 0 or retried >= gate.retries:
+                break
+            retried += 1
         entries.append({
             "gate": gate.name,
             "cmd": cmd,
             "code": code,
             "tail": shell.tail(out, 150),
             "seconds": round(time.time() - start, 1),
+            "retried": retried,
         })
         if code != 0:
             break
     return entries
+
+
+def signature(gate: str, cmd: str, out: str, rd: Path) -> str:
+    lines = [ln for ln in out.splitlines() if ln.strip()][-30:]
+    norm = [re.sub(r"\d+", "0", ln.replace(str(rd), "")) for ln in lines]
+    return hashlib.sha1((gate + cmd + "\n" + "\n".join(norm)).encode()).hexdigest()
+
+
+def gate_applies(
+    gate: Gate, levels: set[str], api_impact: bool, ui_impact: str,
+    changed: list[str], spec_dir: str,
+) -> bool:
+    if gate.when == "api":
+        return "api" in levels or api_impact
+    if gate.when == "ui":
+        return ui_impact != "none" or "ui" in levels
+    if gate.when == "code":
+        return any(
+            not f.startswith(spec_dir.rstrip("/") + "/") and not glob_match(f, "*.md")
+            and not f.endswith(".md")
+            for f in changed
+        )
+    return True

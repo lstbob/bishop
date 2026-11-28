@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from bship.testproof import glob_match
+from bship.globs import glob_match
 
 TITLE = "[Tech] Add integration tests with Testcontainers and WebApplicationFactory"
 SEARCH_PHRASE = "Add integration tests with Testcontainers"

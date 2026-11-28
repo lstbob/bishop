@@ -3,11 +3,15 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from pathlib import Path
 
-STAGES = ["new", "planned", "implemented", "pr_open", "reviewed", "ci_passed", "done"]
+STAGES = [
+    "new", "triaged", "specified", "tests_written", "implemented", "gated",
+    "reviewed", "pr_open", "ci_passed", "done",
+]
+STAGE_MIGRATION = {"planned": "specified"}
 TERMINAL = {"done", "needs_human", "failed", "skipped"}
 
 
@@ -29,6 +33,25 @@ class RunState:
     impl: dict = field(default_factory=dict)
     reviews: list[dict] = field(default_factory=list)
     gates: list[dict] = field(default_factory=list)
+    node: str = ""
+    visits: dict = field(default_factory=dict)
+    stacks: list = field(default_factory=list)
+    triage: dict = field(default_factory=dict)
+    prs: dict = field(default_factory=dict)
+    tests_commit: dict = field(default_factory=dict)
+    test_files: dict = field(default_factory=dict)
+    pending_comments: list = field(default_factory=list)
+    spec_feedback: str = ""
+    spec_fixes: int = 0
+    iteration: int = 0
+    findings_text: str = ""
+    ci_fail_repo: str = ""
+    claimed: bool = False
+    lint_errors: list = field(default_factory=list)
+    spec_posted: bool = False
+    red_check: dict = field(default_factory=dict)
+    red_retries: int = 0
+    tests_feedback: str = ""
 
     def advance(self, stage: str, note: str = "") -> None:
         self.stage = stage
@@ -52,7 +75,9 @@ def load(path_dir: Path) -> RunState | None:
     if "verify" in data:
         data.setdefault("gates", data["verify"])
         del data["verify"]
-    return RunState(**data)
+    data["stage"] = STAGE_MIGRATION.get(data.get("stage", "new"), data.get("stage", "new"))
+    known = {f.name for f in fields(RunState)}
+    return RunState(**{k: v for k, v in data.items() if k in known})
 
 
 def save(state: RunState, path_dir: Path) -> None:
