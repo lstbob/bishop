@@ -1,0 +1,129 @@
+"""Stack detection and preset gates."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from bship.config import Gate
+
+SLN = "sln=$(ls *.sln *.slnx 2>/dev/null | head -1); "
+NPM_DEFAULT_TEST = 'echo "Error: no test specified"'
+
+
+def _has(root: Path, *patterns: str) -> bool:
+    return any(next(root.glob(p), None) is not None for p in patterns)
+
+
+def detect(root: Path) -> list[str]:
+    stacks = []
+    if _has(root, "*.sln", "*.slnx", "*.csproj", "*/*.sln", "*/*.slnx"):
+        stacks.append("dotnet")
+    if (root / "package.json").is_file():
+        stacks.append("node")
+    if _has(root, "pyproject.toml", "setup.py", "setup.cfg", "requirements.txt"):
+        stacks.append("python")
+    if (root / "go.mod").is_file():
+        stacks.append("go")
+    if (root / "Cargo.toml").is_file():
+        stacks.append("rust")
+    if (root / "pom.xml").is_file():
+        stacks.append("maven")
+    if _has(root, "build.gradle", "build.gradle.kts"):
+        stacks.append("gradle")
+    return stacks
+
+
+def node_pm(root: Path) -> str:
+    if (root / "pnpm-lock.yaml").is_file():
+        return "pnpm"
+    if (root / "yarn.lock").is_file():
+        return "yarn"
+    if (root / "bun.lockb").is_file():
+        return "bun"
+    return "npm"
+
+
+def _package(root: Path) -> dict:
+    try:
+        return json.loads((root / "package.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _read(root: Path, name: str) -> str:
+    try:
+        return (root / name).read_text()
+    except OSError:
+        return ""
+
+
+def _dotnet() -> list[tuple[str, str, dict]]:
+    unit = 'dotnet test "$sln" --nologo -v q --filter "FullyQualifiedName!~Integration&FullyQualifiedName!~E2E"'
+    integ = 'dotnet test "$sln" --nologo -v q --filter "FullyQualifiedName~Integration"'
+    return [
+        ("format", SLN + 'dotnet format "$sln" --verbosity quiet', {"kind": "format"}),
+        ("build", SLN + 'dotnet build "$sln" --nologo -v q', {}),
+        ("unit", SLN + unit, {}),
+        ("integration", SLN + integ, {"only_if_glob": "**/*Integration*.csproj"}),
+    ]
+
+
+def _node(root: Path) -> list[tuple[str, str, dict]]:
+    pm = node_pm(root)
+    pkg = _package(root)
+    scripts = pkg.get("scripts", {})
+    deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
+    out = [("install", "npm ci --no-audit --no-fund" if pm == "npm" else f"{pm} install --frozen-lockfile", {})]
+    if "prettier" in deps:
+        out.append(("format", f"{pm} exec prettier --write .", {"kind": "format"}))
+    if "lint" in scripts:
+        out.append(("lint", f"{pm} run lint", {}))
+    if "build" in scripts:
+        out.append(("build", f"{pm} run build", {}))
+    if "test" in scripts and scripts["test"].strip() != NPM_DEFAULT_TEST:
+        out.append(("unit", f"{pm} test", {}))
+    return out
+
+
+def _python(root: Path) -> list[tuple[str, str, dict]]:
+    pyproject = _read(root, "pyproject.toml")
+    out = []
+    if "ruff" in pyproject:
+        out += [("format", "ruff format .", {"kind": "format"}), ("lint", "ruff check .", {})]
+    if (root / "tests").is_dir() or "pytest" in pyproject:
+        out.append(("unit", "python -m pytest -q", {}))
+    else:
+        out.append(("unit", "python -m unittest discover -q", {}))
+    return out
+
+
+def _gradle(root: Path) -> list[tuple[str, str, dict]]:
+    cmd = "./gradlew build" if (root / "gradlew").is_file() else "gradle build"
+    return [("build", cmd, {})]
+
+
+def preset_gates(root: Path) -> list[Gate]:
+    builders = {
+        "dotnet": lambda: _dotnet(),
+        "node": lambda: _node(root),
+        "python": lambda: _python(root),
+        "go": lambda: [
+            ("format", "gofmt -w .", {"kind": "format"}),
+            ("build", "go build ./...", {}),
+            ("unit", "go test ./...", {}),
+        ],
+        "rust": lambda: [
+            ("format", "cargo fmt", {"kind": "format"}),
+            ("build", "cargo build --quiet", {}),
+            ("unit", "cargo test --quiet", {}),
+        ],
+        "maven": lambda: [("build", "mvn -q -B verify", {})],
+        "gradle": lambda: _gradle(root),
+    }
+    stacks = detect(root)
+    gates = []
+    for stack in stacks:
+        for name, cmd, extra in builders[stack]():
+            label = f"{stack}:{name}" if len(stacks) > 1 else name
+            gates.append(Gate(name=label, run=[cmd], **extra))
+    return gates

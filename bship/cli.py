@@ -6,12 +6,13 @@ import shutil
 import sys
 from pathlib import Path
 
-from bship import gh, gitops, pipeline, proposals, state
+from bship import detect, gh, gitops, graph, initcmd, pipeline, proposals, speclint, state, stages
 from bship.config import Config, load_config
 from bship.shell import CommandError, run
 
 
 COMPLEXITIES = ["simple", "medium", "complex"]
+UNTIL = ["specified", "tests_written", "implemented", "gated", "reviewed"]
 
 
 def _default_owner(cfg: Config) -> str | None:
@@ -33,9 +34,13 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
     refs = _parse_refs(cfg, args.refs)
     factory = pipeline.Factory(cfg)
     if len(refs) == 1:
-        results = [factory.run_issue(*refs[0], fresh=args.fresh, complexity=args.complexity)]
+        results = [factory.run_issue(
+            *refs[0], fresh=args.fresh, complexity=args.complexity, until=args.until
+        )]
     else:
-        results = factory.run_many(refs, fresh=args.fresh, complexity=args.complexity)
+        results = factory.run_many(
+            refs, fresh=args.fresh, complexity=args.complexity, until=args.until
+        )
     rows = [["ref", "stage", "pr", "cost"]]
     ok = True
     for (owner, repo, number), st in zip(refs, results):
@@ -68,7 +73,7 @@ def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
         return 0
     rows = [["issue", "stage", "pr", "rounds(review/ci)", "cost", "last note"]]
     for st in states:
-        note = st.history[-1]["note"] if st.history else ""
+        note = next((h.get("note", "") for h in reversed(st.history) if "note" in h), "")
         rows.append([
             f"{st.owner}/{st.repo}#{st.number}", st.stage,
             f"#{st.pr}" if st.pr else "-", f"{st.review_round}/{st.ci_round}",
@@ -105,7 +110,12 @@ def cmd_propose_tests(cfg: Config, args: argparse.Namespace) -> int:
         for repo in project.repos:
             if wanted and repo not in wanted:
                 continue
-            if not any(g.name == "unit" for g in cfg.gates_for(project, repo)):
+            root = gitops.mirror_path(cfg.workdir, project.owner, repo)
+            try:
+                gates = cfg.gates_for(project, repo, root if root.exists() else None)
+            except ValueError:
+                continue
+            if not any(g.name == "unit" or g.name.endswith(":unit") for g in gates):
                 continue
             try:
                 _propose_tests_for(cfg, project, repo, args.apply)
@@ -132,6 +142,54 @@ def _propose_tests_for(cfg: Config, project, repo: str, apply: bool) -> None:
         print(f"{owner}/{repo}: would create '{proposals.TITLE}' (TSQR.{name}.IntegrationTests)")
         return
     print(gh.create_issue(owner, repo, proposals.TITLE, body, [cfg.trigger_label]))
+
+
+def cmd_spec(cfg: Config, args: argparse.Namespace) -> int:
+    (owner, repo, number), = _parse_refs(cfg, [args.ref])
+    st = pipeline.Factory(cfg).run_issue(owner, repo, number, spec_only=True)
+    if st.stage in ("specified", "waiting") or st.plan:
+        spec = st.plan
+        reqs, features = spec.get("requirements", []), spec.get("features", [])
+        print(speclint.render_requirements(reqs))
+        print()
+        print(speclint.render_features(features))
+        print()
+        print(speclint.render_traceability(speclint.traceability(reqs, features)))
+    return 0 if st.stage not in ("failed", "needs_human") else 1
+
+
+def cmd_graph(cfg: Config, args: argparse.Namespace) -> int:
+    project = next((p for p in cfg.projects if p.name == args.project), None) if args.project else cfg.projects[0]
+    if project is None:
+        raise ValueError(f"no project named {args.project}")
+    g = stages.default_graph(project)
+    print(g.to_mermaid() if args.format == "mermaid" else g.to_text())
+    return 0
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    try:
+        workdir = load_config(args.config).workdir
+    except (FileNotFoundError, ValueError):
+        workdir = Path("~/.bship").expanduser()
+    refs = [r.split("/", 1) for r in args.repos]
+    if any(len(r) != 2 for r in refs):
+        raise ValueError("init needs OWNER/REPO arguments")
+    owner = refs[0][0]
+    stacks: list[str] = []
+    for ref_owner, repo in refs:
+        mirror = gitops.ensure_mirror(workdir, ref_owner, repo)
+        stacks += [s for s in detect.detect(mirror) if s not in stacks]
+    text = initcmd.render_project_toml(args.name or refs[0][1], owner, [r for _, r in refs], stacks)
+    if not args.write:
+        print(text)
+        return 0
+    target = Path(args.write)
+    if target.exists() and not args.force:
+        raise ValueError(f"{target} exists; pass --force to overwrite")
+    target.write_text(text)
+    print(f"wrote {target}")
+    return 0
 
 
 def cmd_doctor(cfg: Config | None, args: argparse.Namespace, config_error: str = "") -> int:
@@ -163,7 +221,24 @@ def cmd_doctor(cfg: Config | None, args: argparse.Namespace, config_error: str =
         results.append(("config", False, config_error))
     for name, ok, detail in results:
         print(f"{'ok' if ok else 'FAIL':4}  {name}: {detail}")
+    for name, cmd in _optional_checks(cfg):
+        proc = run(cmd, check=False, timeout=30) if shutil.which(cmd[0]) else None
+        print(f"{'ok' if proc and proc.returncode == 0 else 'warn':4}  {name}")
     return 0 if all(ok for _, ok, _ in results) else 1
+
+
+def _optional_checks(cfg: Config | None) -> list[tuple[str, list[str]]]:
+    text = ""
+    for project in (cfg.projects if cfg else []):
+        text += " ".join(c for g in project.gates for c in g.run)
+        text += " ".join(project.e2e.up + project.e2e.api + project.e2e.ui)
+        text += project.gates_mode
+    checks = [("docker", ["docker", "--version"])]
+    if "dotnet" in text or "auto" in text:
+        checks.append(("dotnet", ["dotnet", "--version"]))
+    if "npm" in text or "node" in text or "auto" in text:
+        checks.append(("node", ["node", "--version"]))
+    return checks
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -175,12 +250,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("refs", nargs="+", metavar="REF")
     p.add_argument("--fresh", action="store_true", help="discard earlier run state")
     p.add_argument("--complexity", choices=COMPLEXITIES, help="force the model tier after planning")
+    p.add_argument("--until", choices=UNTIL, help="stop after this stage and keep the state")
     p = sub.add_parser("watch", help="poll for labeled issues and run them")
     p.add_argument("--interval", type=int, default=300)
     p.add_argument("--once", action="store_true")
     p.add_argument("--complexity", choices=COMPLEXITIES, help="force the model tier after planning")
     p = sub.add_parser("queue", help="add the trigger label to issues")
     p.add_argument("refs", nargs="+", metavar="REF")
+    p = sub.add_parser("spec", help="run triage and the spec stage only")
+    p.add_argument("ref", metavar="REF")
+    p = sub.add_parser("graph", help="print the effective stage graph")
+    p.add_argument("--project", default="")
+    p.add_argument("--format", choices=["mermaid", "text"], default="mermaid")
+    p = sub.add_parser("init", help="print a project config for repositories")
+    p.add_argument("repos", nargs="+", metavar="OWNER/REPO")
+    p.add_argument("--name", default="")
+    p.add_argument("--write", default="")
+    p.add_argument("--force", action="store_true")
     sub.add_parser("status", help="show all run states")
     sub.add_parser("labels", help="create the bship labels in every repo")
     p = sub.add_parser("clean", help="remove worktrees and run folder")
@@ -195,12 +281,15 @@ def build_parser() -> argparse.ArgumentParser:
 COMMANDS = {
     "run": cmd_run, "watch": cmd_watch, "queue": cmd_queue, "status": cmd_status,
     "labels": cmd_labels, "clean": cmd_clean, "propose-tests": cmd_propose_tests,
+    "spec": cmd_spec, "graph": cmd_graph,
 }
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.command == "init":
+            return cmd_init(args)
         if args.command == "doctor":
             try:
                 cfg = load_config(args.config)

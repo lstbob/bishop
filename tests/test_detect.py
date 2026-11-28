@@ -1,0 +1,86 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from bship.detect import detect, node_pm, preset_gates
+from bship.initcmd import render_project_toml
+
+
+def make(root: Path, *files: str, **content: str) -> Path:
+    for name in files:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(content.get(name, ""))
+    return root
+
+
+class DetectTest(unittest.TestCase):
+    def test_stacks(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self.assertEqual(detect(root), [])
+            make(root, "App.sln", "package.json", "go.mod")
+            self.assertEqual(detect(root), ["dotnet", "node", "go"])
+
+    def test_dotnet_one_level_down(self):
+        with tempfile.TemporaryDirectory() as d:
+            make(Path(d), "src/App.sln")
+            self.assertEqual(detect(Path(d)), ["dotnet"])
+
+    def test_node_pm(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self.assertEqual(node_pm(root), "npm")
+            make(root, "yarn.lock")
+            self.assertEqual(node_pm(root), "yarn")
+            make(root, "pnpm-lock.yaml")
+            self.assertEqual(node_pm(root), "pnpm")
+
+    def test_node_presets(self):
+        pkg = {"scripts": {"test": 'echo "Error: no test specified"', "build": "tsc"},
+               "devDependencies": {"prettier": "3"}}
+        with tempfile.TemporaryDirectory() as d:
+            root = make(Path(d), "package.json", **{"package.json": json.dumps(pkg)})
+            gates = {g.name: g for g in preset_gates(root)}
+            self.assertEqual(list(gates), ["install", "format", "build"])
+            self.assertEqual(gates["install"].run, ["npm ci --no-audit --no-fund"])
+            self.assertEqual(gates["format"].kind, "format")
+
+    def test_node_with_test_and_lint(self):
+        pkg = {"scripts": {"test": "vitest", "lint": "eslint ."}}
+        with tempfile.TemporaryDirectory() as d:
+            root = make(Path(d), "package.json", "pnpm-lock.yaml", **{"package.json": json.dumps(pkg)})
+            gates = {g.name: g for g in preset_gates(root)}
+            self.assertEqual(list(gates), ["install", "lint", "unit"])
+            self.assertEqual(gates["install"].run, ["pnpm install --frozen-lockfile"])
+
+    def test_dotnet_presets(self):
+        with tempfile.TemporaryDirectory() as d:
+            gates = preset_gates(make(Path(d), "A.sln"))
+            self.assertEqual([g.name for g in gates], ["format", "build", "unit", "integration"])
+            self.assertTrue(gates[2].run[0].startswith("sln=$(ls"))
+            self.assertEqual(gates[3].only_if_glob, "**/*Integration*.csproj")
+
+    def test_two_stacks_prefix(self):
+        with tempfile.TemporaryDirectory() as d:
+            names = [g.name for g in preset_gates(make(Path(d), "go.mod", "Cargo.toml"))]
+            self.assertIn("go:build", names)
+            self.assertIn("rust:unit", names)
+
+    def test_python_presets(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = make(Path(d), "pyproject.toml", **{"pyproject.toml": "[tool.ruff]\n"})
+            gates = preset_gates(root)
+            self.assertEqual([g.run[0] for g in gates], ["ruff format .", "ruff check .", "python -m unittest discover -q"])
+
+    def test_init_toml(self):
+        text = render_project_toml("demo", "acme", ["api", "ui"], ["dotnet", "node"])
+        self.assertIn("# detected: dotnet, node", text)
+        self.assertIn('gates = "auto"', text)
+        self.assertIn('repos = ["api", "ui"]', text)
+        self.assertIn("# [project.e2e]", text)
+        self.assertIn("[project.spec]", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

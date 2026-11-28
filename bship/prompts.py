@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from importlib import resources
 
-_PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
+_PLACEHOLDER = re.compile(r"\{\{([a-z0-9_]+)\}\}")
 
 
 def load(name: str) -> str:

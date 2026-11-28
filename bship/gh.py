@@ -220,3 +220,30 @@ def search_open_issue(owner: str, repo: str, title: str) -> int | None:
     ])
     items = json.loads(out)
     return int(items[0]["number"]) if items else None
+
+
+def open_prs(owner: str, repo: str) -> list[dict]:
+    out = _gh([
+        "pr", "list", "-R", f"{owner}/{repo}", "--state", "open",
+        "--json", "number,title,body,headRefName", "--limit", "100",
+    ])
+    return json.loads(out)
+
+
+def issue_state(owner: str, repo: str, number: int) -> str:
+    out = _gh(["issue", "view", str(number), "-R", f"{owner}/{repo}", "--json", "state"])
+    return json.loads(out)["state"]
+
+
+def edit_pr_body(owner: str, repo: str, pr: int, body: str) -> None:
+    _gh(["pr", "edit", str(pr), "-R", f"{owner}/{repo}", "--body-file", "-"], input=body)
+
+
+def issue_comments(owner: str, repo: str, number: int) -> list[dict]:
+    out = _gh(["issue", "view", str(number), "-R", f"{owner}/{repo}", "--json", "comments"])
+    return json.loads(out).get("comments", [])
+
+
+def issue_labels(owner: str, repo: str, number: int) -> list[str]:
+    out = _gh(["issue", "view", str(number), "-R", f"{owner}/{repo}", "--json", "labels"])
+    return [label["name"] for label in json.loads(out).get("labels", [])]

@@ -5,7 +5,7 @@ from pathlib import Path
 from bship import proposals, review
 from bship.config import TestProof
 from bship.gates import run_id
-from bship.testproof import classify, glob_match
+from bship.globs import classify, glob_match
 
 ROOT = Path(__file__).resolve().parent.parent
 

@@ -8,11 +8,11 @@ from pathlib import Path
 
 
 DEFAULT_TIERS = {
-    "simple": {"implement": "haiku", "fix": "haiku", "review": "sonnet"},
-    "medium": {"implement": "sonnet", "fix": "sonnet", "review": "opus"},
-    "complex": {"implement": "opus", "fix": "opus", "review": "opus"},
+    "simple": {"implement": "haiku", "fix": "haiku", "review": "sonnet", "tests": "haiku"},
+    "medium": {"implement": "sonnet", "fix": "sonnet", "review": "opus", "tests": "sonnet"},
+    "complex": {"implement": "opus", "fix": "opus", "review": "opus", "tests": "opus"},
 }
-TIER_ROLES = {"implement", "fix", "review"}
+TIER_ROLES = {"implement", "fix", "review", "tests"}
 
 
 def _default_tiers() -> dict[str, dict[str, str]]:
@@ -37,6 +37,10 @@ class Limits:
     ci_poll_sec: int = 30
     ci_appear_grace_sec: int = 180
     max_budget_usd: float = 0.0
+    max_spec_fixes: int = 2
+    max_node_visits: int = 12
+    max_converge_iterations: int = 6
+    max_cost_usd_per_issue: float = 25.0
 
 
 @dataclass
@@ -65,6 +69,10 @@ class Gate:
     timeout_sec: int = 1800
     needs_repos: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
+    kind: str = "check"
+    when: str = "always"
+    retries: int = 0
+    cwd: str = ""
 
 
 @dataclass
@@ -77,6 +85,33 @@ class TestProof:
     code_globs: list[str] = field(
         default_factory=lambda: ["src/**", "app/**", "lib/**", "components/**"]
     )
+
+
+@dataclass
+class SpecCfg:
+    dir: str = "specs"
+    commit: bool = True
+    approve: bool = False
+
+
+@dataclass
+class E2ECfg:
+    repo: str = ""
+    features_dir: str = "e2e/features"
+    hint: str = "Gherkin features; step definitions are next to them."
+    needs_repos: list[str] = field(default_factory=list)
+    up: list[str] = field(default_factory=list)
+    down: list[str] = field(default_factory=list)
+    api: list[str] = field(default_factory=list)
+    ui: list[str] = field(default_factory=list)
+    timeout_sec: int = 2400
+    env: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class GraphCfg:
+    skip: list[str] = field(default_factory=list)
+    extra: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -93,6 +128,16 @@ class Project:
     gates: list[Gate] = field(default_factory=list)
     test_proof: TestProof = field(default_factory=TestProof)
     project_dir: Path = field(default_factory=Path)
+    skip_labels: list[str] = field(
+        default_factory=lambda: ["wontfix", "duplicate", "question", "blocked", "on-hold"]
+    )
+    max_story_points: int = 0
+    max_diff_lines: int = 1500
+    gates_mode: str = "explicit"
+    preset_extend: bool = False
+    spec: SpecCfg = field(default_factory=SpecCfg)
+    e2e: E2ECfg = field(default_factory=E2ECfg)
+    graph: GraphCfg = field(default_factory=GraphCfg)
 
 
 @dataclass
@@ -120,11 +165,33 @@ class Config:
         tier = complexity if complexity in self.models.tiers else "medium"
         return self.models.tiers[tier][role]
 
-    def gates_for(self, project: Project, repo: str) -> list[Gate]:
-        return [
+    def gates_for(self, project: Project, repo: str, root: Path | None = None) -> list[Gate]:
+        explicit = [
             g for g in project.gates
             if (not g.repos or repo in g.repos) and repo not in g.exclude_repos
         ]
+        if project.gates_mode == "auto":
+            if root is None:
+                raise ValueError("gates = \"auto\" needs the repository root")
+            from bship import detect
+            base = detect.preset_gates(root)
+        elif project.preset_extend and root is not None:
+            from bship import detect
+            base = detect.preset_gates(root) + explicit
+        else:
+            base = explicit
+        return base + e2e_gates(project.e2e)
+
+
+def e2e_gates(e2e: E2ECfg) -> list[Gate]:
+    gates = []
+    for name, when, cmds in (("e2e-api", "api", e2e.api), ("e2e-ui", "ui", e2e.ui)):
+        if cmds:
+            gates.append(Gate(
+                name=name, run=list(cmds), when=when, cwd="e2e", timeout_sec=e2e.timeout_sec,
+                needs_repos=list(e2e.needs_repos), env=dict(e2e.env),
+            ))
+    return gates
 
 
 DEFAULT_TRAILER = "Co-Authored-By: Claude <noreply@anthropic.com>"
@@ -135,7 +202,8 @@ FACTORY_KEYS = {
 }
 PROJECT_KEYS = {
     "name", "owner", "repos", "context_repos", "context_files", "default_branch",
-    "skip_title_prefixes", "forbidden_added_patterns", "gate", "test_proof", "board",
+    "skip_title_prefixes", "forbidden_added_patterns", "gate", "gates", "test_proof", "board",
+    "skip_labels", "max_story_points", "max_diff_lines", "preset_extend", "spec", "e2e", "graph",
 }
 
 
@@ -167,16 +235,32 @@ def _resolve_path(raw: str, base: Path) -> Path:
     return path
 
 
+def _parse_gate(data: dict) -> Gate:
+    gate = _fill("project.gate", Gate, dict(data))
+    if gate.kind not in ("check", "format"):
+        raise ValueError(f"unknown config value project.gate.kind = {gate.kind!r}")
+    if gate.when not in ("always", "api", "ui", "code"):
+        raise ValueError(f"unknown config value project.gate.when = {gate.when!r}")
+    return gate
+
+
 def _parse_project(data: dict, base: Path) -> Project:
     _check_keys("project", data, PROJECT_KEYS)
-    gates = [_fill("project.gate", Gate, dict(g)) for g in data.get("gate", [])]
+    gates = [_parse_gate(g) for g in data.get("gate", [])]
+    mode = data.get("gates", "explicit")
+    if mode not in ("auto", "explicit"):
+        raise ValueError(f"unknown config value project.gates = {mode!r}")
+    graph = _fill("project.graph", GraphCfg, dict(data.get("graph", {})))
+    from bship import graph as graph_mod
+    graph_mod.check_overrides(graph)
     test_proof = _fill("project.test_proof", TestProof, dict(data.get("test_proof", {})))
     board = _fill("project.board", Board, dict(data.get("board", {})))
     kwargs = {
         key: data[key]
         for key in (
             "name", "owner", "repos", "context_repos", "default_branch",
-            "skip_title_prefixes", "forbidden_added_patterns",
+            "skip_title_prefixes", "forbidden_added_patterns", "skip_labels",
+            "max_story_points", "max_diff_lines", "preset_extend",
         )
         if key in data
     }
@@ -186,6 +270,10 @@ def _parse_project(data: dict, base: Path) -> Project:
         context_files=files,
         board=board,
         gates=gates,
+        gates_mode=mode,
+        spec=_fill("project.spec", SpecCfg, dict(data.get("spec", {}))),
+        e2e=_fill("project.e2e", E2ECfg, dict(data.get("e2e", {}))),
+        graph=graph,
         test_proof=test_proof,
         project_dir=base,
     )

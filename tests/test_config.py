@@ -135,7 +135,7 @@ class ConfigTest(unittest.TestCase):
     def test_example_config(self):
         cfg = load_config(ROOT / "bship.example.toml")
         project = cfg.project_for("lstbob", "tsqr-ui")
-        self.assertEqual(len(project.repos), 14)
+        self.assertEqual(len(project.repos), 15)
         self.assertEqual(project.board.number, 4)
 
 

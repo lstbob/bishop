@@ -91,3 +91,27 @@ def render_gates_table(entries: list[dict]) -> str:
     lines += ["| Gate | Result | Time |", "|---|---|---|"]
     lines += [f"| {_cell(a)} | {_cell(b)} | {c} |" for a, b, c in rows]
     return "\n".join(lines)
+
+
+def _norm(path: str) -> str:
+    path = path.strip().replace("\\", "/")
+    while path.startswith("./"):
+        path = path[2:]
+    return path.lstrip("/")
+
+
+def filter_findings(
+    findings: list[dict], changed: dict[str, list[str]]
+) -> tuple[list[dict], list[dict]]:
+    files = [_norm(p) for paths in changed.values() for p in paths]
+    kept: list[dict] = []
+    dropped: list[dict] = []
+    for finding in findings:
+        target = _norm(finding.get("file", ""))
+        if not target:
+            (kept if finding.get("severity") == "blocker" else dropped).append(finding)
+        elif any(c == target or c.endswith("/" + target) or target.endswith("/" + c) for c in files):
+            kept.append(finding)
+        else:
+            dropped.append(finding)
+    return kept, dropped

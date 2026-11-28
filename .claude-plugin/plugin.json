@@ -1,6 +1,6 @@
 {
   "name": "bship",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Local software factory: GitHub issue to reviewed, auto-fixed pull request.",
   "skills": "./skills"
 }
