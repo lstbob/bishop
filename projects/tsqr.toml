@@ -11,18 +11,51 @@ context_files = ["~/dev/tsqr/CLAUDE.md"]
 skip_title_prefixes = ["[Epic]"]
 forbidden_added_patterns = ["TODO", "FIXME"]
 
-[project.verify]
-default = [
-  "sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet build \"$sln\" --nologo -v q",
-  "sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q",
-]
+[[project.gate]]
+name = "build"
+run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet build \"$sln\" --nologo -v q"]
+exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui"]
 
-[project.verify.repos]
-"tsqr-domain" = []
-"tsqr-sdlc" = []
-"tsqr-deploy" = ["docker compose config -q"]
-"tsqr-ui" = ["npm ci --no-audit --no-fund", "npm run lint", "npm run build"]
-"tsqr-support-ui" = ["npm ci --no-audit --no-fund", "npm run build"]
+[[project.gate]]
+name = "unit"
+run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --filter \"FullyQualifiedName!~Integration&FullyQualifiedName!~E2E\""]
+exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui"]
+
+[[project.gate]]
+name = "integration"
+run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --filter \"FullyQualifiedName~Integration\""]
+exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui"]
+only_if_glob = "tests/**/*Integration*.csproj"
+timeout_sec = 2400
+
+[[project.gate]]
+name = "e2e"
+run = ["bash \"$BSHIP_PROJECT_DIR/tsqr/e2e.sh\""]
+repos = ["tsqr-autheo", "tsqr-communities", "tsqr-gateway", "tsqr-identity", "tsqr-learning", "tsqr-soup-kitchen", "tsqr-support", "tsqr-tool-lib", "tsqr-deploy"]
+needs_repos = ["*"]
+timeout_sec = 2400
+env = { BSHIP_DEPLOY_ENV = "~/dev/tsqr/tsqr-deploy/.env" }
+
+[[project.gate]]
+name = "compose"
+run = ["cp -n .env.example .env 2>/dev/null; docker compose config -q"]
+repos = ["tsqr-deploy"]
+
+[[project.gate]]
+name = "build"
+run = ["npm ci --no-audit --no-fund", "npm run lint", "npm run build"]
+repos = ["tsqr-ui"]
+
+[[project.gate]]
+name = "build"
+run = ["npm ci --no-audit --no-fund", "npm run build"]
+repos = ["tsqr-support-ui"]
+
+[project.test_proof]
+mode = "require"
+gate = "unit"
+test_globs = ["tests/**", "**/*Tests.cs", "**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts"]
+code_globs = ["src/**", "app/**", "lib/**", "components/**"]
 
 [project.board]
 number = 4

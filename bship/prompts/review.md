@@ -14,6 +14,9 @@ Title: {{issue_title}}
 
 {{acceptance}}
 
+Planned tests:
+{{tests_to_add}}
+
 ## Notes from the implementer
 
 {{impl_notes}}
@@ -28,7 +31,7 @@ Title: {{issue_title}}
 2. Read the project instructions in `{{run_dir}}/CLAUDE.md`. Check each rule that applies to the changed code.
 3. Check each acceptance criterion. Run the verify commands if they help you to prove a finding:
 {{verify_commands}}
-4. Look for these defects, most important first: wrong behaviour, a missed acceptance criterion, security and tenancy problems, data loss, missing or weak tests, broken project rules, and comments that narrate the change.
+4. Look for these defects, most important first: wrong behaviour, a missed acceptance criterion, security and tenancy problems, data loss, missing or weak tests, broken project rules, tests that would pass without the change, and comments that narrate the change.
 5. Report each defect as one finding with `file`, `line`, a short `title`, the `detail` (what breaks and when), and a concrete `fix`.
 
 ## Severity

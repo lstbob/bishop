@@ -25,5 +25,7 @@ Title: {{issue_title}}
 4. Rate the complexity. `simple`: one or two files, a clear local change, low risk. `medium`: several files in one bounded context, or new tests with fakes. `complex`: a change to an aggregate, a state machine, security, tenancy, concurrency, or a cross-cutting design. When in doubt, choose the higher rating.
 5. Write the plan in `plan_markdown` with these sections: Goal, Findings in the code (with `path:line`), Design (name the pattern and say why it fits the existing code), Steps, Tests to add, Out of scope, Risks.
 6. List the acceptance criteria as checks that a reviewer can do on the diff or by running a command.
+7. Choose the test strategy. `behaviour_change`: the change alters what the code does, so at least one new or changed test must fail on the base branch and pass after the change. `refactor`: the behaviour stays the same and the existing tests must keep passing. `docs_or_config`: no code changes. List the tests to add in `tests_to_add`, one line each: the test name and what it proves.
+8. If the change alters an HTTP endpoint that the gateway exposes, list end-to-end checks in `e2e_checks`. Each check is one HTTP call through the gateway with the expected status. Use `auth: true` for a call that needs the admin login. Use an empty list if no endpoint changes.
 
 Do not change any file.

@@ -56,6 +56,30 @@ class Board:
 
 
 @dataclass
+class Gate:
+    name: str
+    run: list[str]
+    repos: list[str] = field(default_factory=list)
+    exclude_repos: list[str] = field(default_factory=list)
+    only_if_glob: str = ""
+    timeout_sec: int = 1800
+    needs_repos: list[str] = field(default_factory=list)
+    env: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class TestProof:
+    mode: str = "require"
+    gate: str = "unit"
+    test_globs: list[str] = field(
+        default_factory=lambda: ["tests/**", "**/*Tests.cs", "**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts"]
+    )
+    code_globs: list[str] = field(
+        default_factory=lambda: ["src/**", "app/**", "lib/**", "components/**"]
+    )
+
+
+@dataclass
 class Project:
     name: str
     owner: str
@@ -64,10 +88,11 @@ class Project:
     context_files: list[str] = field(default_factory=list)
     default_branch: str = "main"
     skip_title_prefixes: list[str] = field(default_factory=lambda: ["[Epic]"])
-    verify_default: list[str] = field(default_factory=list)
-    verify_repos: dict[str, list[str]] = field(default_factory=dict)
     forbidden_added_patterns: list[str] = field(default_factory=lambda: ["TODO", "FIXME"])
     board: Board = field(default_factory=Board)
+    gates: list[Gate] = field(default_factory=list)
+    test_proof: TestProof = field(default_factory=TestProof)
+    project_dir: Path = field(default_factory=Path)
 
 
 @dataclass
@@ -95,8 +120,11 @@ class Config:
         tier = complexity if complexity in self.models.tiers else "medium"
         return self.models.tiers[tier][role]
 
-    def verify_commands(self, project: Project, repo: str) -> list[str]:
-        return project.verify_repos.get(repo, project.verify_default)
+    def gates_for(self, project: Project, repo: str) -> list[Gate]:
+        return [
+            g for g in project.gates
+            if (not g.repos or repo in g.repos) and repo not in g.exclude_repos
+        ]
 
 
 DEFAULT_TRAILER = "Co-Authored-By: Claude <noreply@anthropic.com>"
@@ -107,7 +135,7 @@ FACTORY_KEYS = {
 }
 PROJECT_KEYS = {
     "name", "owner", "repos", "context_repos", "context_files", "default_branch",
-    "skip_title_prefixes", "forbidden_added_patterns", "verify", "board",
+    "skip_title_prefixes", "forbidden_added_patterns", "gate", "test_proof", "board",
 }
 
 
@@ -141,8 +169,8 @@ def _resolve_path(raw: str, base: Path) -> Path:
 
 def _parse_project(data: dict, base: Path) -> Project:
     _check_keys("project", data, PROJECT_KEYS)
-    verify = data.get("verify", {})
-    _check_keys("project.verify", verify, {"default", "repos"})
+    gates = [_fill("project.gate", Gate, dict(g)) for g in data.get("gate", [])]
+    test_proof = _fill("project.test_proof", TestProof, dict(data.get("test_proof", {})))
     board = _fill("project.board", Board, dict(data.get("board", {})))
     kwargs = {
         key: data[key]
@@ -156,9 +184,10 @@ def _parse_project(data: dict, base: Path) -> Project:
     return Project(
         **kwargs,
         context_files=files,
-        verify_default=list(verify.get("default", [])),
-        verify_repos={k: list(v) for k, v in verify.get("repos", {}).items()},
         board=board,
+        gates=gates,
+        test_proof=test_proof,
+        project_dir=base,
     )
 
 

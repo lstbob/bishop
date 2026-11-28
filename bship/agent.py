@@ -39,12 +39,29 @@ PLAN_SCHEMA = {
     "type": "object",
     "required": [
         "decision", "reason", "plan_markdown", "acceptance", "files", "risk",
-        "complexity", "complexity_reason",
+        "complexity", "complexity_reason", "test_strategy", "tests_to_add", "e2e_checks",
     ],
     "properties": {
         "decision": {"type": "string", "enum": ["go", "needs_human"]},
         "complexity": {"type": "string", "enum": ["simple", "medium", "complex"]},
         "complexity_reason": {"type": "string"},
+        "test_strategy": {"type": "string", "enum": ["behaviour_change", "refactor", "docs_or_config"]},
+        "tests_to_add": _str_array(),
+        "e2e_checks": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["method", "path", "auth", "body", "expect_status", "why"],
+                "properties": {
+                    "method": {"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
+                    "path": {"type": "string"},
+                    "auth": {"type": "boolean"},
+                    "body": {"type": "string"},
+                    "expect_status": {"type": "integer"},
+                    "why": {"type": "string"},
+                },
+            },
+        },
         "reason": {"type": "string"},
         "plan_markdown": {"type": "string"},
         "acceptance": _str_array(),

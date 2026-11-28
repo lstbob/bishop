@@ -58,3 +58,36 @@ def render_fix_list(findings: list[dict]) -> str:
             f"{f.get('detail', '')}. Suggested fix: {f.get('fix', '')}"
         )
     return "\n".join(out)
+
+
+def render_gates_table(entries: list[dict]) -> str:
+    rows: list[list[str]] = []
+    index: dict[str, int] = {}
+    totals: dict[str, float] = {}
+    failed: set[str] = set()
+    for entry in entries:
+        name = entry.get("gate", "verify")
+        if "status" in entry:
+            detail = entry.get("detail") or entry.get("reason", "")
+            result = f"{entry['status']}: {detail}" if detail else entry["status"]
+            seconds = entry.get("seconds")
+            shown = "-" if entry["status"] == "skipped" or seconds is None else f"{round(seconds)} s"
+            rows.append([name, result, shown])
+            continue
+        if name not in index:
+            index[name] = len(rows)
+            rows.append([name, "pass", "0 s"])
+            totals[name] = 0.0
+        totals[name] += entry.get("seconds", 0) or 0
+        if entry.get("code", 0) != 0:
+            failed.add(name)
+        row = rows[index[name]]
+        row[1] = "fail" if name in failed else "pass"
+        row[2] = f"{round(totals[name])} s"
+    lines = ["**bship gates**", ""]
+    if not rows:
+        lines.append("No gates for this repo.")
+        return "\n".join(lines)
+    lines += ["| Gate | Result | Time |", "|---|---|---|"]
+    lines += [f"| {_cell(a)} | {_cell(b)} | {c} |" for a, b, c in rows]
+    return "\n".join(lines)

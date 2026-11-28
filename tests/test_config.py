@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bship.config import load_config
+from bship.config import TestProof, load_config
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -20,11 +20,25 @@ owner = "acme"
 repos = ["api", "ui"]
 context_files = ["CLAUDE.md"]
 
-[project.verify]
-default = ["make test"]
+[[project.gate]]
+name = "build"
+run = ["make build"]
+exclude_repos = ["ui"]
 
-[project.verify.repos]
-"ui" = ["npm run build"]
+[[project.gate]]
+name = "build"
+run = ["npm run build"]
+repos = ["ui"]
+
+[[project.gate]]
+name = "unit"
+run = ["make test"]
+exclude_repos = ["ui"]
+timeout_sec = 60
+env = { X = "{repo}" }
+
+[project.test_proof]
+mode = "warn"
 
 [project.board]
 number = 7
@@ -48,8 +62,15 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(cfg.max_parallel, 2)
             self.assertEqual(cfg.trigger_label, "bship")
             project = cfg.project_for("acme", "ui")
-            self.assertEqual(cfg.verify_commands(project, "ui"), ["npm run build"])
-            self.assertEqual(cfg.verify_commands(project, "api"), ["make test"])
+            ui = cfg.gates_for(project, "ui")
+            api = cfg.gates_for(project, "api")
+            self.assertEqual([(g.name, g.run) for g in ui], [("build", ["npm run build"])])
+            self.assertEqual([g.name for g in api], ["build", "unit"])
+            self.assertEqual(api[1].timeout_sec, 60)
+            self.assertEqual(api[1].env, {"X": "{repo}"})
+            self.assertEqual(project.test_proof.mode, "warn")
+            self.assertEqual(project.test_proof.gate, "unit")
+            self.assertEqual(project.project_dir, Path(d).resolve() / "projects")
             self.assertEqual(project.board.number, 7)
             expected = str(Path(d).resolve() / "projects" / "CLAUDE.md")
             self.assertEqual(project.context_files, [expected])
@@ -91,6 +112,18 @@ class ConfigTest(unittest.TestCase):
             project = PROJECT.replace('owner = "acme"', 'owner = "acme"\nbogus = 1')
             with self.assertRaisesRegex(ValueError, "unknown config key project.bogus"):
                 load_config(write_config(Path(d), project=project))
+
+    def test_unknown_gate_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            project = PROJECT.replace('timeout_sec = 60', 'timeout_sec = 60\nbogus = 1')
+            with self.assertRaisesRegex(ValueError, "unknown config key project.gate.bogus"):
+                load_config(write_config(Path(d), project=project))
+
+    def test_test_proof_defaults(self):
+        proof = TestProof()
+        self.assertEqual((proof.mode, proof.gate), ("require", "unit"))
+        self.assertIn("**/*Tests.cs", proof.test_globs)
+        self.assertIn("src/**", proof.code_globs)
 
     def test_no_projects(self):
         with tempfile.TemporaryDirectory() as d:
