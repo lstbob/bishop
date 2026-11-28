@@ -204,3 +204,19 @@ def board_set_status(
         return True
     except Exception:
         return False
+
+
+def create_issue(owner: str, repo: str, title: str, body: str, labels: list[str]) -> str:
+    args = ["issue", "create", "-R", f"{owner}/{repo}", "--title", title, "--body-file", "-"]
+    for label in labels:
+        args += ["--label", label]
+    return _gh(args, input=body).strip()
+
+
+def search_open_issue(owner: str, repo: str, title: str) -> int | None:
+    out = _gh([
+        "issue", "list", "-R", f"{owner}/{repo}", "--search", f"in:title {title}",
+        "--state", "open", "--json", "number",
+    ])
+    items = json.loads(out)
+    return int(items[0]["number"]) if items else None

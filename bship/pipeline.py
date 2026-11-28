@@ -1,6 +1,7 @@
 """Issue-to-PR pipeline."""
 from __future__ import annotations
 
+import json
 import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -8,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from bship import agent, gh, gitops, prompts, review, shell, state
+from bship import agent, gates as gates_mod, gh, gitops, prompts, review, shell, state, testproof
 from bship.config import Config, Project
 from bship.state import RunState
 
@@ -170,7 +171,11 @@ class Factory:
             "base": project.default_branch,
             "run_dir": str(ctx.rd),
             "context_repos": ", ".join(project.context_repos) or "none",
-            "verify_commands": _bullets(self.cfg.verify_commands(project, st.repo)),
+            "verify_commands": _bullets([
+                f"{g.name}: {cmd}"
+                for g in self.cfg.gates_for(project, st.repo) if g.name != "e2e"
+                for cmd in g.run
+            ]),
         }
 
     def _plan_values(self, ctx: Ctx) -> dict[str, str]:
@@ -179,6 +184,8 @@ class Factory:
             "plan": plan.get("plan_markdown", ""),
             "acceptance": _bullets(plan.get("acceptance", [])),
             "files": _bullets(plan.get("files", [])),
+            "test_strategy": plan.get("test_strategy", "behaviour_change"),
+            "tests_to_add": _bullets(plan.get("tests_to_add", [])),
         }
 
     def _agent(self, ctx: Ctx, **kwargs) -> agent.AgentResult:
@@ -194,7 +201,7 @@ class Factory:
         plan = self._plan_values(ctx)
         prompt = prompts.render(
             "fix", **values, plan=plan["plan"], acceptance=plan["acceptance"],
-            trigger=trigger, findings=findings,
+            tests_to_add=plan["tests_to_add"], trigger=trigger, findings=findings,
         )
         result = self._agent(
             ctx, role="fix", model=ctx.st.models["fix"], prompt=prompt, schema=agent.FIX_SCHEMA,
@@ -228,6 +235,7 @@ class Factory:
             )
         st.plan = result.data
         (ctx.rd / "plan.md").write_text(result.data.get("plan_markdown", ""))
+        (ctx.rd / "e2e-checks.json").write_text(json.dumps(result.data.get("e2e_checks", []), indent=2))
         if result.data.get("decision") == "needs_human":
             raise Stop("needs_human", "plan: " + result.data.get("reason", ""))
         st.complexity = ctx.complexity_override or result.data.get("complexity", "medium")
@@ -260,7 +268,7 @@ class Factory:
         st.impl = data = result.data
         if data.get("status") == "blocked":
             raise Stop("needs_human", "implement: " + data.get("summary", ""))
-        self._verify_loop(ctx, "implement")
+        self._gate_loop(ctx, "implement")
         if not gitops.has_changes(ctx.wt):
             raise Stop("needs_human", "implement produced no changes")
         hits = self._staged_hits(ctx)
@@ -270,7 +278,7 @@ class Factory:
                 ctx, "fix-markers", "forbidden markers in the diff",
                 "Remove these markers:\n" + "\n".join(f"- {h}" for h in hits),
             )
-            self._verify_loop(ctx, "markers")
+            self._gate_loop(ctx, "markers")
             hits = self._staged_hits(ctx)
             if hits:
                 raise Stop("needs_human", "forbidden markers remain: " + "; ".join(hits[:5]))
@@ -279,6 +287,7 @@ class Factory:
             data["summary"] + "\n\nCloses " + f"{st.owner}/{st.repo}#{st.number}",
             cfg.commit_trailer,
         )
+        self._proof_loop(ctx, "implement", push=False)
         st.advance("implemented")
         state.save(st, ctx.rd)
 
@@ -287,47 +296,86 @@ class Factory:
         diff = shell.run(["git", "-C", str(ctx.wt), "diff", "--cached"]).stdout
         return gitops.forbidden_hits(diff, ctx.project.forbidden_added_patterns)
 
-    def _verify_loop(self, ctx: Ctx, context: str) -> None:
+    def _ensure_needs(self, ctx: Ctx, gate) -> None:
+        st, cfg = ctx.st, self.cfg
+        names = ctx.project.repos if "*" in gate.needs_repos else gate.needs_repos
+        for name in names:
+            if name == st.repo or (ctx.rd / name).exists():
+                continue
+            mirror = gitops.ensure_mirror(cfg.workdir, st.owner, name)
+            gitops.add_detached(mirror, ctx.rd / name, ctx.project.default_branch)
+
+    def _gate_loop(self, ctx: Ctx, context: str) -> None:
         st, limits = ctx.st, self.cfg.limits
-        cmds = self.cfg.verify_commands(ctx.project, st.repo)
-        if not cmds:
+        gates = self.cfg.gates_for(ctx.project, st.repo)
+        if not gates:
+            st.gates = []
             return
         for attempt in range(1, limits.max_verify_attempts + 1):
-            results: list[dict] = []
-            failed: tuple[str, int, str] | None = None
-            for cmd in cmds:
-                self._log(st, f"verify: {cmd[:60]}")
-                code, out = shell.run_shell(cmd, ctx.wt, limits.verify_timeout_sec)
-                results.append({"cmd": cmd, "code": code, "tail": shell.tail(out, 60)})
-                if code != 0:
-                    failed = (cmd, code, out)
+            entries: list[dict] = []
+            failed: dict | None = None
+            for gate in gates:
+                if gate.only_if_glob and not gates_mod.glob_exists(ctx.wt, gate.only_if_glob):
+                    reason = f"no file matches {gate.only_if_glob}"
+                    self._log(st, f"gate {gate.name}: skipped ({reason})")
+                    entries.append({"gate": gate.name, "status": "skipped", "reason": reason})
+                    continue
+                self._ensure_needs(ctx, gate)
+                env = gates_mod.gate_env(gate, ctx.project, ctx.rd, st.repo, st.number, ctx.wt)
+                ran = gates_mod.run_commands(gate, ctx.wt, env, lambda m: self._log(st, m))
+                entries.extend(ran)
+                if ran[-1]["code"] != 0:
+                    failed = ran[-1]
                     break
-            st.verify = results
+            st.gates = entries
             if failed is None:
                 return
-            cmd, code, out = failed
+            name = failed["gate"]
             if attempt == limits.max_verify_attempts:
-                raise Stop("needs_human", f"verify failed after {attempt} attempts: {cmd}")
+                raise Stop("needs_human", f"{name} gate failed after {attempt} attempts")
             findings = (
-                f"The command `{cmd}` failed with exit code {code}. "
-                f"Output tail:\n```\n{shell.tail(out, 150)}\n```"
+                f"The {name} gate failed. Command `{failed['cmd']}` exited with {failed['code']}. "
+                f"Output tail:\n```\n{shell.tail(failed['tail'], 150)}\n```"
             )
+            if name == "e2e":
+                findings += (
+                    "\n\nThe e2e gate starts the full Docker stack; you cannot run it. "
+                    "Fix the cause from the log."
+                )
             self._run_fix(
-                ctx, f"fix-verify-{context}-{attempt}",
-                f"verify failure ({context}, attempt {attempt})", findings,
+                ctx, f"fix-gate-{context}-{attempt}",
+                f"{name} gate failure ({context}, attempt {attempt})", findings,
             )
+
+    def _proof_loop(self, ctx: Ctx, context: str, push: bool) -> None:
+        st, project = ctx.st, ctx.project
+        for attempt in range(1, self.cfg.limits.max_verify_attempts + 1):
+            result = testproof.run_proof(self.cfg, project, ctx, lambda m: self._log(st, m))
+            st.gates = [e for e in st.gates if e.get("gate") != "test proof"]
+            st.gates.append({
+                "gate": "test proof", "status": result.status,
+                "detail": result.detail, "seconds": result.seconds,
+            })
+            self._log(st, f"test proof {result.status}: {result.detail}")
+            if result.status != "fail" or project.test_proof.mode == "warn":
+                return
+            if attempt == self.cfg.limits.max_verify_attempts:
+                raise Stop("needs_human", "test proof failed: " + result.detail)
+            fix = self._run_fix(
+                ctx, f"fix-proof-{context}-{attempt}",
+                f"test proof failure ({context}, attempt {attempt})",
+                result.detail + "\n\nAdd or change tests that fail on the base branch and pass with "
+                "your change. Do not weaken the change to make a test fail.",
+            )
+            self._gate_loop(ctx, f"{context}-proof")
+            self._commit_fix(ctx, fix, push=push or st.pr is not None)
 
     def _stage_pr(self, ctx: Ctx) -> None:
         st, project = ctx.st, ctx.project
         if st.reached("pr_open"):
             return
         gitops.push(ctx.wt, st.branch)
-        if st.verify:
-            block = "**bship verify:** " + ", ".join(
-                f"`{v['cmd'][:60]}` → {v['code']}" for v in st.verify
-            )
-        else:
-            block = "**bship verify:** no verify commands for this repo"
+        block = review.render_gates_table(st.gates)
         impl = st.impl
         body = (
             impl["pr_body"].strip()
@@ -347,13 +395,14 @@ class Factory:
         state.save(st, ctx.rd)
         self._log(st, f"opened PR #{st.pr}")
 
-    def _commit_fix(self, ctx: Ctx, fix: dict) -> bool:
+    def _commit_fix(self, ctx: Ctx, fix: dict, push: bool = True) -> bool:
         if not gitops.has_changes(ctx.wt):
             return False
         addressed = "\n".join(f"- {a}" for a in fix.get("addressed", []))
         body = fix.get("summary", "") + (f"\n\n{addressed}" if addressed else "")
         gitops.commit_all(ctx.wt, fix.get("commit_subject", "Fix findings"), body, self.cfg.commit_trailer)
-        gitops.push(ctx.wt, ctx.st.branch)
+        if push:
+            gitops.push(ctx.wt, ctx.st.branch)
         return True
 
     @staticmethod
@@ -383,6 +432,7 @@ class Factory:
             plan = self._plan_values(ctx)
             prompt = prompts.render(
                 "review", **self._values(ctx), plan=plan["plan"], acceptance=plan["acceptance"],
+                tests_to_add=plan["tests_to_add"],
                 impl_notes=st.impl.get("notes_for_reviewer", ""), round=str(n),
                 previous_reviews=previous,
             )
@@ -405,8 +455,9 @@ class Factory:
             fix = self._run_fix(
                 ctx, f"fix-review-{n}", f"AI review round {n}", review.render_fix_list(todo)
             )
-            self._verify_loop(ctx, f"review-{n}")
-            self._commit_fix(ctx, fix)
+            self._gate_loop(ctx, f"review-{n}")
+            if self._commit_fix(ctx, fix):
+                self._proof_loop(ctx, f"review-{n}", push=True)
             last_fix_summary = fix.get("summary", "")
             gh.comment(st.owner, st.repo, st.pr, self._fix_comment(f"round {n}", fix))
             state.save(st, ctx.rd)
@@ -439,9 +490,10 @@ class Factory:
                     ctx, f"fix-ci-{k}", f"CI failure round {k}",
                     "CI failed. Failed job log tail:\n```\n" + logs + "\n```",
                 )
-                self._verify_loop(ctx, f"ci-{k}")
+                self._gate_loop(ctx, f"ci-{k}")
                 if not self._commit_fix(ctx, fix):
                     raise Stop("needs_human", "CI fix produced no changes")
+                self._proof_loop(ctx, f"ci-{k}", push=True)
                 gh.comment(st.owner, st.repo, st.pr, self._fix_comment(f"CI round {k}", fix))
                 state.save(st, ctx.rd)
                 start = time.time()

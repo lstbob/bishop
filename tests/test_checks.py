@@ -26,6 +26,9 @@ class PromptTest(unittest.TestCase):
             owner="o", repo="r", number="1", issue_title="T", issue_body="B {{x}}",
             branch="b", base="main", run_dir="/rd", context_repos="none", verify_commands="- none",
         )
+        text = prompts.render("implement", **values, plan="P", acceptance="- a", files="- f",
+                              test_strategy="refactor", tests_to_add="- none")
+        self.assertIn("Test strategy: refactor", text)
         text = prompts.render("plan", **values)
         self.assertIn("# Plan the work for o/r#1", text)
         self.assertIn("B {{x}}", text)
@@ -46,6 +49,15 @@ class StateTest(unittest.TestCase):
         self.assertEqual(st.history[-1]["note"], "note")
         st.advance("needs_human")
         self.assertFalse(st.reached("planned"))
+
+    def test_old_state_with_verify_loads(self):
+        with tempfile.TemporaryDirectory() as d:
+            rd = Path(d)
+            (rd / "state.json").write_text(
+                '{"owner": "o", "repo": "r", "number": 1, "verify": [{"cmd": "x", "code": 0, "tail": ""}]}'
+            )
+            loaded = state.load(rd)
+            self.assertEqual(loaded.gates, [{"cmd": "x", "code": 0, "tail": ""}])
 
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as d:

@@ -16,6 +16,14 @@ Title: {{issue_title}}
 
 {{acceptance}}
 
+## Tests to add
+
+Test strategy: {{test_strategy}}
+
+{{tests_to_add}}
+
+bship proves the tests: for a behaviour change it runs your new or changed test files against the base branch, and at least one of them must fail there.
+
 ## Files the plan names
 
 {{files}}

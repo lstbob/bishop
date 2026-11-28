@@ -6,7 +6,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from bship import gh, gitops, pipeline, state
+from bship import gh, gitops, pipeline, proposals, state
 from bship.config import Config, load_config
 from bship.shell import CommandError, run
 
@@ -99,6 +99,41 @@ def cmd_clean(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_propose_tests(cfg: Config, args: argparse.Namespace) -> int:
+    wanted = set(args.repo or [])
+    for project in cfg.projects:
+        for repo in project.repos:
+            if wanted and repo not in wanted:
+                continue
+            if not any(g.name == "unit" for g in cfg.gates_for(project, repo)):
+                continue
+            try:
+                _propose_tests_for(cfg, project, repo, args.apply)
+            except Exception as exc:
+                print(f"{project.owner}/{repo}: error: {exc}")
+    return 0
+
+
+def _propose_tests_for(cfg: Config, project, repo: str, apply: bool) -> None:
+    owner = project.owner
+    mirror = gitops.ensure_mirror(cfg.workdir, owner, repo)
+    ref = f"origin/{project.default_branch}"
+    files = run(["git", "-C", str(mirror), "ls-tree", "-r", "--name-only", ref]).stdout.splitlines()
+    if proposals.has_integration_project(files):
+        print(f"{owner}/{repo}: has an integration test project; skipped")
+        return
+    existing = gh.search_open_issue(owner, repo, proposals.SEARCH_PHRASE)
+    if existing:
+        print(f"{owner}/{repo}: issue #{existing} already open; skipped")
+        return
+    name = proposals.solution_name([f for f in files if "/" not in f], repo)
+    body = proposals.render_body(repo, name)
+    if not apply:
+        print(f"{owner}/{repo}: would create '{proposals.TITLE}' (TSQR.{name}.IntegrationTests)")
+        return
+    print(gh.create_issue(owner, repo, proposals.TITLE, body, [cfg.trigger_label]))
+
+
 def cmd_doctor(cfg: Config | None, args: argparse.Namespace, config_error: str = "") -> int:
     results: list[tuple[str, bool, str]] = []
 
@@ -150,13 +185,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("labels", help="create the bship labels in every repo")
     p = sub.add_parser("clean", help="remove worktrees and run folder")
     p.add_argument("ref", metavar="REF")
+    p = sub.add_parser("propose-tests", help="propose integration test issues for .NET repos")
+    p.add_argument("--repo", action="append", help="limit to this repo (repeatable)")
+    p.add_argument("--apply", action="store_true", help="create the issues (default is a dry run)")
     sub.add_parser("doctor", help="check the local setup")
     return parser
 
 
 COMMANDS = {
     "run": cmd_run, "watch": cmd_watch, "queue": cmd_queue, "status": cmd_status,
-    "labels": cmd_labels, "clean": cmd_clean,
+    "labels": cmd_labels, "clean": cmd_clean, "propose-tests": cmd_propose_tests,
 }
 
 

@@ -28,7 +28,7 @@ class RunState:
     plan: dict = field(default_factory=dict)
     impl: dict = field(default_factory=dict)
     reviews: list[dict] = field(default_factory=list)
-    verify: list[dict] = field(default_factory=list)
+    gates: list[dict] = field(default_factory=list)
 
     def advance(self, stage: str, note: str = "") -> None:
         self.stage = stage
@@ -48,7 +48,11 @@ def load(path_dir: Path) -> RunState | None:
     path = path_dir / "state.json"
     if not path.is_file():
         return None
-    return RunState(**json.loads(path.read_text()))
+    data = json.loads(path.read_text())
+    if "verify" in data:
+        data.setdefault("gates", data["verify"])
+        del data["verify"]
+    return RunState(**data)
 
 
 def save(state: RunState, path_dir: Path) -> None:

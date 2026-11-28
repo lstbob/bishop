@@ -1,6 +1,7 @@
 """Subprocess helpers."""
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -43,12 +44,15 @@ def run(
     return proc
 
 
-def run_shell(script: str, cwd: Path, timeout: int) -> tuple[int, str]:
+def run_shell(
+    script: str, cwd: Path, timeout: int, env: dict | None = None
+) -> tuple[int, str]:
     try:
         proc = subprocess.run(
             ["bash", "-lc", script],
             cwd=cwd,
             timeout=timeout,
+            env={**os.environ, **env} if env else None,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

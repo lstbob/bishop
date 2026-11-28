@@ -16,6 +16,9 @@ Title: {{issue_title}}
 
 {{acceptance}}
 
+Planned tests:
+{{tests_to_add}}
+
 ## What to fix
 
 {{findings}}
