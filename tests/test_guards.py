@@ -2,8 +2,8 @@ import hashlib
 import unittest
 from pathlib import Path
 
-from bship import gates, guards, prbody, review
-from bship.config import Gate, Project
+from bishop import gates, guards, prbody, review
+from bishop.config import Gate, Project
 
 DIFF_SECRET = """diff --git a/src/a.py b/src/a.py
 --- a/src/a.py
@@ -56,7 +56,7 @@ class SignatureTest(unittest.TestCase):
         self.assertEqual(len(one), len(hashlib.sha1(b"").hexdigest()))
 
     def test_env_lines_and_run_id(self):
-        self.assertEqual(gates.parse_env_lines("x\nBSHIP_ENV PORT=8080\nBSHIP_ENV A=b=c"), {"PORT": "8080", "A": "b=c"})
+        self.assertEqual(gates.parse_env_lines("x\nBISHOP_ENV PORT=8080\nBISHOP_ENV A=b=c"), {"PORT": "8080", "A": "b=c"})
         self.assertEqual(gates.run_id("Tsqr_UI", 3), "tsqr-ui-3")
 
     def test_gate_applies(self):

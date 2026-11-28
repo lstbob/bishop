@@ -1,7 +1,7 @@
 import unittest
 
-from bship.gh import parse_ref
-from bship.gitops import slugify
+from bishop.gh import parse_ref
+from bishop.gitops import slugify
 
 
 class RefTest(unittest.TestCase):

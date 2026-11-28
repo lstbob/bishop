@@ -3,10 +3,10 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from bship import graph
-from bship.config import GraphCfg
-from bship.graph import Edge, Graph, Node, Stop
-from bship.state import RunState
+from bishop import graph
+from bishop.config import GraphCfg
+from bishop.graph import Edge, Graph, Node, Stop
+from bishop.state import RunState
 
 
 def fixture(tmp, max_visits=12):

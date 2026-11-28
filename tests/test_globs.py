@@ -2,10 +2,10 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-from bship import proposals, review
-from bship.config import TestProof
-from bship.gates import run_id
-from bship.globs import classify, glob_match
+from bishop import proposals, review
+from bishop.config import TestProof
+from bishop.gates import run_id
+from bishop.globs import classify, glob_match
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -55,7 +55,7 @@ class GatesTableTest(unittest.TestCase):
             {"gate": "test proof", "status": "pass", "detail": "3 fail on main", "seconds": 41.2},
         ]
         text = review.render_gates_table(entries)
-        self.assertIn("**bship gates**", text)
+        self.assertIn("**bishop gates**", text)
         self.assertIn("| build | pass | 12 s |", text)
         self.assertIn("| integration | skipped: no file matches x | - |", text)
         self.assertIn("| test proof | pass: 3 fail on main | 41 s |", text)

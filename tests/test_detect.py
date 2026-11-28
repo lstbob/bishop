@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bship.detect import detect, node_pm, preset_gates
-from bship.initcmd import render_project_toml
+from bishop.detect import detect, node_pm, preset_gates
+from bishop.initcmd import render_project_toml
 
 
 def make(root: Path, *files: str, **content: str) -> Path:

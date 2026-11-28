@@ -1,0 +1,13 @@
+[Unit]
+Description=bishop software factory watcher
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/dev/bishop
+ExecStart=/usr/bin/env python3 -m bishop watch --interval 300
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=default.target

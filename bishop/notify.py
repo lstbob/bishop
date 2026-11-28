@@ -1,0 +1,118 @@
+"""Notifications through a GitHub workflow and an optional shell hook."""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from bishop import shell
+from bishop.config import Config
+
+MAX_BODY = 60000
+DEDUP_HOURS = 24
+_lock = threading.Lock()
+
+
+def _sent_path(workdir: Path) -> Path:
+    return workdir / "notify-sent.jsonl"
+
+
+def _key(event: str, title: str) -> str:
+    return f"{event}\t{title}"
+
+
+def already_sent(workdir: Path, event: str, title: str, now: datetime) -> bool:
+    path = _sent_path(workdir)
+    if not path.is_file():
+        return False
+    cutoff = now - timedelta(hours=DEDUP_HOURS)
+    for line in path.read_text().splitlines():
+        try:
+            entry = json.loads(line)
+            when = datetime.fromisoformat(entry["at"])
+        except (ValueError, KeyError, TypeError):
+            continue
+        if when.tzinfo is None:
+            when = when.astimezone()
+        if entry.get("key") == _key(event, title) and when >= cutoff:
+            return True
+    return False
+
+
+def _record(workdir: Path, event: str, title: str, now: datetime) -> None:
+    line = json.dumps({"at": now.isoformat(timespec="seconds"), "key": _key(event, title)})
+    with _sent_path(workdir).open("a") as handle:
+        handle.write(line + "\n")
+
+
+def stop_title(ref: str, stage: str, reason: str) -> str:
+    short = reason.replace("\n", " ")
+    short = short if len(short) <= 80 else short[:79] + "…"
+    return f"bishop: {ref} {stage} — {short}"
+
+
+def next_step(stage: str, ref: str) -> str:
+    if stage == "failed":
+        return f"Fix the cause, then run: bishop run {ref} --retry"
+    return f"Read the issue comment, then run: bishop run {ref} --retry or --fresh"
+
+
+def render_body(
+    *, now: datetime, ref: str, issue_url: str, prs: list[str], why: str, detail: str,
+    run_folder: str, cost: float, next: str,
+) -> str:
+    where = f"{ref} · {issue_url}" if issue_url else ref
+    if prs:
+        where += " · PRs: " + ", ".join(prs)
+    lines = [
+        f"**When:** {now:%Y-%m-%d %H:%M %Z}".rstrip(),
+        f"**Where:** {where}",
+        f"**Why:** {why}",
+    ]
+    if detail.strip():
+        lines += ["", "**Details:**", "", "```", detail.strip(), "```"]
+    lines += [
+        "",
+        f"**Run folder:** `{run_folder}`" if run_folder else "**Run folder:** none",
+        f"**Cost:** ${cost:.2f}",
+        f"**Next step:** {next}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def send(cfg: Config, event: str, title: str, body: str, log=None, now: datetime | None = None) -> bool:
+    log = log or (lambda msg: None)
+    now = now or datetime.now().astimezone()
+    note = cfg.notify
+    try:
+        if event not in note.on:
+            return False
+        if not note.github_repo and not note.command:
+            return False
+        with _lock:
+            if already_sent(cfg.workdir, event, title, now):
+                return False
+            cfg.workdir.mkdir(parents=True, exist_ok=True)
+            _record(cfg.workdir, event, title, now)
+        sent = False
+        if note.github_repo:
+            proc = shell.run([
+                "gh", "workflow", "run", note.workflow, "-R", note.github_repo,
+                "-f", f"title={title}", "-f", f"body={body[:MAX_BODY]}",
+                "-f", f"assignee={note.assignee}", "-f", f"labels=bishop-alert,{event}",
+            ], check=False)
+            sent = proc.returncode == 0
+            if not sent:
+                log(f"notify failed: {(proc.stderr or proc.stdout or '').strip()[:200]}")
+        if note.command:
+            env = {**os.environ, "BISHOP_NOTIFY_TITLE": title, "BISHOP_NOTIFY_BODY": body}
+            proc = shell.run(["bash", "-lc", note.command], input=body, env=env, check=False, timeout=60)
+            sent = sent or proc.returncode == 0
+            if proc.returncode != 0:
+                log(f"notify command failed: {(proc.stderr or '').strip()[:200]}")
+        return sent
+    except Exception as exc:
+        log(f"notify error: {exc}")
+        return False
