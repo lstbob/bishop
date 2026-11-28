@@ -1,71 +1,127 @@
 # bship
 
-bship is a local software factory. It takes a GitHub issue and makes a pull request (PR). bship plans, implements, verifies, reviews with artificial intelligence (AI), and fixes the change. A human merges the PR.
+bship is a software factory for any repository. It takes a GitHub issue and makes a pull request (PR) that is specified, tested first, implemented, verified by gates, and reviewed by artificial intelligence (AI). A human merges the PR.
 
 ## How it works
 
-```
-GitHub issue (label "bship")
-  → claim       label bship:in-progress, board "In progress"
-  → workspace   own clone + git worktree, read-only context repos
-  → plan        Sonnet; Opus plans again if the issue is complex
-  → implement   model from the complexity tier
-  → verify      build and test commands; fix agent on failure
-  → PR          draft PR, board "In review"
-  → review      independent reviewer, findings as PR comment
-  → autofix     fix agent, verify, push, review again
-  → CI          wait for checks; fix agent on failure
-  → ready       PR ready for review, label bship:ready
+bship runs a graph of nodes. Script nodes are deterministic. Model nodes are headless Claude Code calls with structured output. A human node can pause the run.
+
+```mermaid
+flowchart TD
+    triage[triage] --> workspace[workspace] --> context[context] --> spec([spec]) --> spec_lint[spec_lint]
+    spec_lint -->|errors| spec
+    spec_lint --> spec_gate{{spec_gate}}
+    spec_gate -->|waiting| END((END))
+    spec_gate -->|revise| spec
+    spec_gate --> tests_first([tests_first])
+    tests_first -->|skip| converge
+    tests_first --> red_check[red_check]
+    red_check -->|not_red| tests_first
+    red_check --> converge([converge])
+    converge --> review([review])
+    review -->|findings| converge
+    review --> pr[pr] --> ci[ci]
+    ci -->|failed| ci_fix([ci_fix]) --> ci
+    ci --> finish[finish] --> END
 ```
 
-- The agents produce content only. The bship script does every commit, push, PR, label, and comment.
-- The agents cannot run `git push`, `git commit`, or `gh`.
-- Each stage is a headless Claude Code call (`claude -p` with `--json-schema`). Each stage returns structured output.
-- The reviewer is a fresh session. It did not write the code.
-- Unless you set `auto_merge = true`, bship never merges.
-- bship works in its own clones under `~/.bship`. It never touches your working copies.
-- The state of each run is in `~/.bship/runs/<owner>__<repo>__<n>/state.json`. If a run stops, bship can continue it from its last stage.
+Square nodes are scripts. Round nodes call a model. The hexagon is the optional human approval.
+
+| Node | Kind | What it does |
+| --- | --- | --- |
+| triage | script | Skips closed, blocked, duplicate and too-large issues before any model call. |
+| workspace | script | Makes its own clone and a git worktree under `~/.bship`. Adds the context repos and the e2e repo. |
+| context | script | Checks that the paths and symbols in the issue exist. Lists the test layout and the files. |
+| spec | model | Writes EARS requirements, Gherkin scenarios, the plan, the test strategy and the complexity. Opus specifies again when the issue is complex. |
+| spec_lint | script | Checks the EARS syntax, the Gherkin structure (Given, When, Then) and the traceability. A bug must be a behaviour change. Sends errors back to the spec node. |
+| spec_gate | human | Optional. Waits for the label `bship:spec-approved`, or a `/bship revise` comment. |
+| tests_first | model | Writes the failing unit tests and the e2e step definitions. A script reverts any change outside the tests. |
+| red_check | script | Runs the unit gate. For a behaviour change, the new tests must fail before the implementation. |
+| converge | model + script | A bounded loop. Each pass has a fresh context and reads `progress.md`. Scripts run the tamper guard, autoformat, the secret and size checks, and all gates. The loop ends only when every gate passes. |
+| review | model + script | An independent reviewer reads the spec, the traceability and every diff. A script drops findings about files outside the diff. |
+| pr | script | Opens one PR per changed repo, with the requirements, the traceability and the gates. |
+| ci / ci_fix | script / model | Waits for continuous integration (CI). Runs two converge passes on a failure. |
+| finish | script | Marks the PRs ready and sets `bship:ready`. |
+
+## Verify left
+
+bship checks as early as possible. The spec is linted before tests exist. The tests are proven red before code exists. Every gate runs before a reviewer sees the change, and the PR opens only after the review.
+
+The end-to-end (e2e) tests run at two levels. The first level is the application programming interface (API). The second level is the user interface (UI).
+
+| Gate | When it runs |
+| --- | --- |
+| format | Every pass. No model. |
+| static checks: secrets, markers, diff size | Every pass. |
+| build | Always. |
+| unit | Always. Retried once for flaky tests. |
+| integration | When the repo has integration tests. |
+| e2e-api | When the spec has `@api` scenarios or the issue changes an endpoint. |
+| e2e-ui | When the spec says the issue changes the UI. |
+
+## Spec-driven development
+
+Each requirement uses the Easy Approach to Requirements Syntax (EARS). EARS has five patterns:
+
+1. Ubiquitous: `The <system> shall <response>.`
+2. Event-driven: `When <trigger>, the <system> shall <response>.`
+3. State-driven: `While <state>, ...`
+4. Unwanted behaviour: `If <condition>, then the <system> shall ...`
+5. Optional feature: `Where <feature>, ...`
+
+Each scenario has a `@REQ-n` tag and one level tag: `@unit`, `@api` or `@ui`.
+
+The table shows the required steps for each test strategy.
+
+| Test strategy | Requirements | Scenarios | Tests |
+| --- | --- | --- | --- |
+| behaviour_change | Required. | Required. Every requirement is covered. | Planned first. Must fail first. |
+| refactor | Required. | Optional. | Only when tests are planned. Must pass. |
+| docs_or_config | Optional. | None. | Skipped. |
+
+A script, not the model, rejects docs_or_config when a planned file is code.
 
 ## Models by complexity
 
-The plan stage rates the issue as simple, medium, or complex.
+The spec stage uses `sonnet`. If the spec stage rates the issue `complex`, `opus` specifies the issue again. Use the tier table to set the model for each stage.
 
-| Complexity | implement | fix | review |
-| --- | --- | --- | --- |
-| simple | haiku | haiku | sonnet |
-| medium | sonnet | sonnet | opus |
-| complex | opus | opus | opus |
+| Complexity | implement | fix | review | tests |
+| --- | --- | --- | --- | --- |
+| simple | haiku | haiku | sonnet | haiku |
+| medium | sonnet | sonnet | opus | sonnet |
+| complex | opus | opus | opus | opus |
 
-The plan stage uses `sonnet`. If the plan stage rates the issue `complex`, `opus` plans the issue again. Change the tiers in `[models.tiers.*]`. Use `--complexity` to force a tier.
+Change the tiers in `[models.tiers.*]`. Use `--complexity` to force a tier.
 
 ## Install
 
-1. Install `gh`, `git`, Python 3.11 or later, and Claude Code (`claude`). Sign in with `gh auth login` and `claude`.
-2. Clone the repository: `git clone https://github.com/lstbob/bship.git ~/dev/bship`
-3. Add a wrapper script to your PATH (the list of folders that the shell searches for commands). Create `~/.local/bin/bship` with this content:
+1. Install `gh`, `git`, Python 3.11 or later, and Claude Code (`claude`).
+2. Sign in with `gh auth login` and `claude`.
+3. Clone the repository: `git clone https://github.com/lstbob/bship.git ~/dev/bship`
+4. Add a wrapper script to your PATH (the list of folders that the shell searches for commands). Create `~/.local/bin/bship` with this content:
 
 ```bash
 #!/usr/bin/env bash
 exec env PYTHONPATH=$HOME/dev/bship python3 -m bship "$@"
 ```
 
-4. Copy `bship.example.toml` to `~/.config/bship/config.toml`. Set `include` to your project files.
-5. Run `bship doctor`. Every line must show `ok`.
-6. Run `bship labels`. It creates the labels in each repository.
+5. Copy `bship.example.toml` to `~/.config/bship/config.toml`. Set `include` to your project files.
+6. Run `bship doctor`. Every line must show `ok`.
+7. Run `bship labels`. It creates the labels in each repository.
 
-## Use it locally
-
-Run these commands from a terminal:
+## Use it
 
 ```bash
-bship run tsqr-communities#32            # run one issue now
-bship run lstbob/tsqr-gateway#13 tsqr-identity#19   # run several in parallel
-bship run tsqr-tool-lib#67 --complexity complex     # force a model tier
-bship run tsqr-communities#32 --fresh    # discard the old run and start again
-bship queue tsqr-support#19              # add the "bship" label
-bship watch --interval 300               # process every issue with the label
-bship status                             # show all runs
-bship clean tsqr-communities#32          # remove a run folder
+bship init owner/repo --write projects/myrepo.toml   # detect the stack and write a project file
+bship spec repo#12                 # write and lint the spec only
+bship run repo#12                  # run one issue
+bship run repo#12 --until gated    # stop after the gates
+bship run repo#12 --fresh          # start again
+bship queue repo#12                # add the "bship" label
+bship watch --interval 300         # process every labeled issue
+bship graph --project tsqr         # print the graph as Mermaid
+bship status
+bship propose-tests --apply        # open issues to add integration tests
 ```
 
 ### In Claude Code
@@ -75,6 +131,43 @@ The repository is also a Claude Code plugin with the skill `/bship`. Load it wit
 ### As a service
 
 Copy `contrib/bship-watch.service` to `~/.config/systemd/user/`. Then run `systemctl --user enable --now bship-watch`.
+
+## Any project
+
+`bship init` detects .NET, Node, Python, Go, Rust, Maven and Gradle and writes preset gates. Set `gates = "auto"` to use the presets.
+
+The `[project.e2e]` table sets the e2e suite. `repo` sets the repository that holds the suite. An empty value means the suite is in the same repo. `up` starts the stack and prints lines `BSHIP_ENV KEY=VALUE`. `down` stops the stack. `api` and `ui` run the tagged tests.
+
+```toml
+[project.e2e]
+repo = ""                       # "" = the suite is in the same repo
+features_dir = "e2e/features"
+up = ["bash e2e/up.sh"]         # prints lines "BSHIP_ENV KEY=VALUE"
+down = ["bash e2e/down.sh"]
+api = ["npx playwright test --grep @api"]
+ui = ["npx playwright test --grep @ui"]
+```
+
+For tsqr, the suite is `lstbob/tsqr-e2e` with Reqnroll and Playwright. For a JavaScript project, `playwright-bdd` is a good fit.
+
+The `[project.graph]` table changes the graph. The example skips the spec gate and adds a license check after converge.
+
+```toml
+[project.graph]
+skip = ["spec_gate"]
+extra = [{ after = "converge", name = "license-check", run = ["..."] }]
+```
+
+## Limits
+
+- `max_converge_iterations`: 6
+- `max_review_rounds`: 3
+- `max_spec_fixes`: 2
+- `max_node_visits`: 12
+- `max_cost_usd_per_issue`: 25
+- `max_diff_lines`: 1500
+
+A loop also stops when a fix makes no progress.
 
 ## Use it in CI
 
@@ -87,22 +180,6 @@ Add these two secrets to the target repository:
 1. `BSHIP_GH_TOKEN`: a token with repo and workflow scopes. bship also uses this token for GitHub Packages.
 2. `CLAUDE_CODE_OAUTH_TOKEN`: the token from `claude setup-token`.
 
-## Configuration
-
-bship reads its settings from a file in Tom's Obvious, Minimal Language (TOML).
-
-- `[factory]` sets the general options of bship.
-- `[models]` sets the models that the stages use.
-- `[models.tiers.*]` sets the models for each complexity tier.
-- `[limits]` sets the limits for each run.
-- `[agent]` sets the options for the Claude Code calls.
-- `[[project]]` defines one project. Inside it, `repos` lists the repositories that bship changes, and `context_repos` lists the repositories that the agents only read.
-- `context_files` lists the files that the agents read as context.
-- `[project.verify]` sets the build and test commands.
-- `[project.board]` sets the GitHub project board columns.
-
-See `bship.example.toml` for a full example. See `projects/tsqr.toml` for a real project.
-
 ## Labels
 
 | Label | Meaning |
@@ -112,6 +189,8 @@ See `bship.example.toml` for a full example. See `projects/tsqr.toml` for a real
 | `bship:ready` | The PR waits for a human merge. |
 | `bship:needs-human` | bship stopped. The issue comment gives the reason. |
 | `bship:failed` | An error occurred. The comment gives the stage and the run folder. |
+| `bship:spec-review` | The spec waits for review. |
+| `bship:spec-approved` | A human approved the spec. The run continues. |
 
 ## Design sources
 
@@ -127,5 +206,12 @@ The design follows patterns from public write-ups about agent software factories
 - https://pub.towardsai.net/code-generation-is-solved-verification-is-the-work-ai-software-factory-b81359dbc9ae — the final check comes from a verifier that did not write the code.
 - https://tessl.io/registry/skills/github/vectorize-io/hindsight/ship-it — the review, fix, re-review, and CI loop of the community `/ship` skills.
 - https://flaviocopes.com/pstack — pstack: verification first, multi-model review.
+- https://www.thoughtworks.com/radar/techniques/ralph-loop — the Ralph loop: a fixed prompt in a loop with a fresh context.
+- https://www.dreamhost.com/blog/ralph-wiggum/ — the Ralph loop from first principles; progress lives in files.
+- https://dev.to/gabrielanhaia/langgraph-in-2026-modeling-an-agent-as-a-state-machine-mbi — an agent as a state machine with checkpoints.
+- https://dev.to/creeta/checkpointing-is-where-while-loop-agents-break-30p2 — why checkpoints matter for resume.
+- https://alistairmavin.com/ears/ — EARS (Easy Approach to Requirements Syntax), Alistair Mavin.
+- https://reqnroll.net/ — Reqnroll, the Gherkin runner for .NET.
+- https://playwright.dev/ — Playwright for API and browser tests.
 
-These sources were read as summaries and snippets. The model tiers, the labels, and the stage order are bship design decisions. They are not taken from a source.
+The graph topology, the ceremony table, the bounded convergence loop and the script boundaries are bship design decisions. They do not come from a source.
