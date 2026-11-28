@@ -55,6 +55,7 @@ def add_detached(mirror: Path, path: Path, base: str) -> None:
         if path.exists():
             shell.run(["git", "-C", str(path), "checkout", "--detach", f"origin/{base}"])
         else:
+            shell.run(["git", "-C", str(mirror), "worktree", "prune"])
             path.parent.mkdir(parents=True, exist_ok=True)
             shell.run([
                 "git", "-C", str(mirror), "worktree", "add", "--detach", str(path), f"origin/{base}",

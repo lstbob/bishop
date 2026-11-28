@@ -158,7 +158,7 @@ class Factory:
 
     def _remove_run(self, owner: str, repo: str, number: int, project: Project) -> None:
         rd = state.run_dir(self.cfg.workdir, owner, repo, number)
-        names = {repo, project.e2e.repo, *project.context_repos} - {""}
+        names = {repo, project.e2e.repo, *project.context_repos, *project.repos} - {""}
         for name in names:
             mirror = gitops.mirror_path(self.cfg.workdir, owner, name)
             if mirror.exists():
@@ -167,6 +167,10 @@ class Factory:
                 except Exception:
                     pass
         shutil.rmtree(rd, ignore_errors=True)
+        for name in names:
+            mirror = gitops.mirror_path(self.cfg.workdir, owner, name)
+            if mirror.exists():
+                shell.run(["git", "-C", str(mirror), "worktree", "prune"], check=False)
 
     def values(self, ctx: Ctx, **extra: str) -> dict[str, str]:
         return values.prompt_values(self, ctx, **extra)
