@@ -3,9 +3,22 @@ from __future__ import annotations
 
 import time
 
-from bship import gh, gitops, state
+from bship import gates, gh, gitops, state
 from bship.graph import Stop
 from bship.stages import converge
+
+
+def _failure_detail(ctx, failed: list[str]) -> str:
+    st = ctx.st
+    lines = []
+    for repo in failed:
+        names = [
+            c.get("name", "") for c in gh.pr_checks(st.owner, repo, st.prs[repo])
+            if c.get("bucket") in ("fail", "cancel")
+        ]
+        lines.append(f"Failed CI jobs in {repo}: " + ", ".join(names))
+        lines.append(gates.failure_excerpt(gh.failed_run_logs(st.owner, repo, ctx.branch_for(repo))))
+    return "\n".join(lines)
 
 
 def run(f, ctx) -> str:
@@ -19,6 +32,7 @@ def run(f, ctx) -> str:
         failed = [repo for repo, s in summaries.items() if s == "fail"]
         if failed:
             if st.ci_round >= limits.max_ci_rounds:
+                st.detail = _failure_detail(ctx, failed)
                 raise Stop("needs_human", f"CI still fails after {limits.max_ci_rounds} fix rounds")
             st.ci_fail_repo = failed[0]
             return "failed"
@@ -37,13 +51,13 @@ def fix(f, ctx) -> str:
     st.ci_round += 1
     repo = st.ci_fail_repo or st.repo
     f._log(st, f"CI failed in {repo}; fix round {st.ci_round}")
-    logs = gh.failed_run_logs(st.owner, repo, st.branch)
+    logs = gh.failed_run_logs(st.owner, repo, ctx.branch_for(repo))
     ctx.focus = repo
     try:
         converge.loop(
             f, ctx, "CI failure", "CI failed. Failed job log tail:\n```\n" + logs + "\n```", 2, "ci"
         )
-        gitops.push(ctx.writable()[repo], st.branch)
+        gitops.push(ctx.writable()[repo], ctx.branch_for(repo))
     finally:
         ctx.focus = ""
     gh.comment(st.owner, repo, st.prs[repo], f"**bship autofix — CI round {st.ci_round}:** pushed a fix.")

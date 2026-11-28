@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from bship import gates, gitops, globs, guards, shell, speclint
+from bship import branching, gates, gitops, globs, guards, shell, speclint
 from bship.graph import Stop
 
 
@@ -21,7 +21,9 @@ def _ensure_needs(f, ctx, gate) -> None:
         if name in (st.repo, ctx.e2e_repo) or (ctx.rd / name).exists():
             continue
         mirror = gitops.ensure_mirror(f.cfg.workdir, st.owner, name)
-        gitops.add_detached(mirror, ctx.rd / name, ctx.project.default_branch)
+        gitops.add_detached(mirror, ctx.rd / name, branching.read_branch(
+            ctx.project, gitops.remote_branch_exists(mirror, ctx.project.develop_branch)
+        ))
 
 
 def autoformat(f, ctx, all_gates: list) -> None:
@@ -59,10 +61,18 @@ def static_pass(f, ctx) -> dict | None:
     }
 
 
+def _skip_reason(gate) -> str:
+    if gate.when == "code":
+        return "no code change"
+    if gate.when == "deps":
+        return "no dependency manifest changed"
+    return f"the spec has no {gate.when} scenario"
+
+
 def _changed(ctx) -> list[str]:
     out = []
-    for wt in ctx.writable().values():
-        out += [p for _, p in globs.changed_files(wt, ctx.project.default_branch)]
+    for repo, wt in ctx.writable().items():
+        out += [p for _, p in globs.changed_files(wt, ctx.base_for(repo))]
     return out
 
 
@@ -72,7 +82,7 @@ def _env(ctx, gate, extra: dict[str, str]) -> dict[str, str]:
 
 
 def _start_stack(f, ctx, gate) -> tuple[dict[str, str], dict | None]:
-    e2e = ctx.project.e2e
+    e2e = ctx.e2e
     _ensure_needs(f, ctx, gate)
     extra: dict[str, str] = {}
     for cmd in e2e.up:
@@ -89,15 +99,15 @@ def _start_stack(f, ctx, gate) -> tuple[dict[str, str], dict | None]:
 
 def _service_logs(ctx, gate, extra: dict[str, str]) -> str:
     parts = []
-    for cmd in ctx.project.e2e.logs:
+    for cmd in ctx.e2e.logs:
         _, out = shell.run_shell(cmd, _gate_wt(ctx, gate), 300, env=_env(ctx, gate, extra))
         parts.append(gates.log_excerpt(out))
     return "\n".join(p for p in parts if p)
 
 
 def _stop_stack(ctx, gate, extra: dict[str, str]) -> None:
-    for cmd in ctx.project.e2e.down:
-        shell.run_shell(cmd, _gate_wt(ctx, gate), ctx.project.e2e.timeout_sec, env=_env(ctx, gate, extra))
+    for cmd in ctx.e2e.down:
+        shell.run_shell(cmd, _gate_wt(ctx, gate), ctx.e2e.timeout_sec, env=_env(ctx, gate, extra))
 
 
 def gate_pass(f, ctx) -> tuple[list[dict], dict | None]:
@@ -123,7 +133,7 @@ def gate_pass(f, ctx) -> tuple[list[dict], dict | None]:
                 gate, levels, bool(spec.get("api_impact")), spec.get("ui_impact", "none"),
                 changed, ctx.project.spec.dir,
             ):
-                reason = f"the spec has no {gate.when} scenario" if gate.when != "code" else "no code change"
+                reason = _skip_reason(gate)
             else:
                 reason = ""
             if reason:

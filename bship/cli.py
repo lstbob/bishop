@@ -4,9 +4,11 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
 
-from bship import detect, gh, gitops, graph, initcmd, pipeline, proposals, speclint, state, stages
+from bship import detect, gh, gitops, graph, initcmd, ledger, pipeline, proposals, speclint, state, stages
 from bship.config import Config, load_config
 from bship.shell import CommandError, run
 
@@ -43,6 +45,7 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
             refs, fresh=args.fresh, complexity=args.complexity, until=args.until,
             retry=args.retry,
         )
+    results = _wait_for_limits(factory, refs, results, args)
     rows = [["ref", "stage", "pr", "cost"]]
     ok = True
     for (owner, repo, number), st in zip(refs, results):
@@ -56,9 +59,56 @@ def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+MAX_LIMIT_WAITS = 3
+
+
+def _wait_for_limits(factory, refs, results, args, sleep=time.sleep) -> list:
+    for _ in range(MAX_LIMIT_WAITS):
+        if args.no_wait:
+            break
+        idx = [
+            i for i, st in enumerate(results)
+            if st and st.stage == "waiting" and state.resume_time(st)
+        ]
+        if not idx:
+            break
+        until = min(state.resume_time(results[i]) for i in idx)
+        print(f"usage limit: waiting until {until:%H:%M}", flush=True)
+        sleep(max(0.0, (until - factory.now()).total_seconds()))
+        again = factory.run_many(
+            [refs[i] for i in idx], complexity=args.complexity, until=args.until,
+        )
+        for i, result in zip(idx, again):
+            results[i] = result
+    return results
+
+
 def cmd_watch(cfg: Config, args: argparse.Namespace) -> int:
-    pipeline.Factory(cfg).watch(args.interval, args.once, args.complexity)
+    ok = pipeline.Factory(cfg).watch(args.interval, args.once, args.complexity, args.reset_circuit)
+    return 0 if ok else 3
+
+
+def cmd_cost(cfg: Config, args: argparse.Namespace) -> int:
+    summary = ledger.summary(cfg.workdir)
+    print(f"today ${summary['today']:.2f}  total ${summary['total']:.2f}")
+    top = sorted(summary["by_ref"].items(), key=lambda item: item[1], reverse=True)[:20]
+    if top:
+        print(_table([["ref", "cost"]] + [[ref, f"${cost:.2f}"] for ref, cost in top]))
     return 0
+
+
+def cmd_notify_test(cfg: Config, args: argparse.Namespace) -> int:
+    from bship import notify
+    now = datetime.now().astimezone()
+    cfg.notify.on = sorted({*cfg.notify.on, "needs_human"})
+    body = notify.render_body(
+        now=now, ref="factory", issue_url="", prs=[], why="this is a test event",
+        detail="", run_folder=str(cfg.workdir), cost=0.0, next="No action needed.",
+    )
+    title = f"bship: test notification {now:%Y-%m-%d %H:%M:%S}"
+    ok = notify.send(cfg, "needs_human", title, body, print, now)
+    print("sent" if ok else "not sent: set [notify] github_repo or command")
+    return 0 if ok else 1
 
 
 def cmd_queue(cfg: Config, args: argparse.Namespace) -> int:
@@ -211,6 +261,12 @@ def cmd_doctor(cfg: Config | None, args: argparse.Namespace, config_error: str =
     check("claude", [claude_bin, "--version"])
     if cfg:
         results.append(("config", True, str(cfg.source)))
+        lim = cfg.limits
+        results.append(("limits", True, (
+            f"per call ${lim.max_budget_usd:g}, per issue ${lim.max_cost_usd_per_issue:g}, "
+            f"per run {lim.max_run_minutes} min, per day ${cfg.max_cost_usd_per_day:g}, "
+            f"consecutive failures {cfg.max_consecutive_failures}"
+        )))
         try:
             cfg.workdir.mkdir(parents=True, exist_ok=True)
             probe = cfg.workdir / ".bship-probe"
@@ -233,7 +289,10 @@ def _optional_checks(cfg: Config | None) -> list[tuple[str, list[str]]]:
     text = ""
     for project in (cfg.projects if cfg else []):
         text += " ".join(c for g in project.gates for c in g.run)
-        text += " ".join(project.e2e.up + project.e2e.api + project.e2e.ui)
+        e2e = project.e2e
+        text += " ".join(e2e.up + e2e.api + e2e.ui)
+        for override in e2e.repos.values():
+            text += " ".join(override.get("up", []) + override.get("api", []) + override.get("ui", []))
         text += project.gates_mode
     checks = [("docker", ["docker", "--version"])]
     if "dotnet" in text or "auto" in text:
@@ -254,9 +313,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--retry", action="store_true", help="continue a failed or stopped run from its last node")
     p.add_argument("--complexity", choices=COMPLEXITIES, help="force the model tier after planning")
     p.add_argument("--until", choices=UNTIL, help="stop after this stage and keep the state")
+    p.add_argument("--no-wait", action="store_true", help="do not wait for a usage limit to reset")
     p = sub.add_parser("watch", help="poll for labeled issues and run them")
     p.add_argument("--interval", type=int, default=300)
     p.add_argument("--once", action="store_true")
+    p.add_argument("--reset-circuit", action="store_true", help="delete the circuit-open file and start")
     p.add_argument("--complexity", choices=COMPLEXITIES, help="force the model tier after planning")
     p = sub.add_parser("queue", help="add the trigger label to issues")
     p.add_argument("refs", nargs="+", metavar="REF")
@@ -270,6 +331,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--name", default="")
     p.add_argument("--write", default="")
     p.add_argument("--force", action="store_true")
+    sub.add_parser("notify-test", help="send one test notification")
+    sub.add_parser("cost", help="show the spent budget from the ledger")
     sub.add_parser("status", help="show all run states")
     sub.add_parser("labels", help="create the bship labels in every repo")
     p = sub.add_parser("clean", help="remove worktrees and run folder")
@@ -284,7 +347,7 @@ def build_parser() -> argparse.ArgumentParser:
 COMMANDS = {
     "run": cmd_run, "watch": cmd_watch, "queue": cmd_queue, "status": cmd_status,
     "labels": cmd_labels, "clean": cmd_clean, "propose-tests": cmd_propose_tests,
-    "spec": cmd_spec, "graph": cmd_graph,
+    "spec": cmd_spec, "graph": cmd_graph, "cost": cmd_cost, "notify-test": cmd_notify_test,
 }
 
 

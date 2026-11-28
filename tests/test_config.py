@@ -119,6 +119,20 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unknown config key project.gate.bogus"):
                 load_config(write_config(Path(d), project=project))
 
+    def test_limit_defaults(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = load_config(write_config(Path(d)))
+            self.assertEqual(cfg.limits.max_budget_usd, 8.0)
+            self.assertEqual(cfg.limits.max_run_minutes, 180)
+            self.assertEqual(cfg.max_cost_usd_per_day, 150.0)
+            self.assertEqual(cfg.max_consecutive_failures, 3)
+
+    def test_factory_limit_keys(self):
+        with tempfile.TemporaryDirectory() as d:
+            main = MAIN + "max_cost_usd_per_day = 10\nmax_consecutive_failures = 0\n"
+            cfg = load_config(write_config(Path(d), main=main))
+            self.assertEqual((cfg.max_cost_usd_per_day, cfg.max_consecutive_failures), (10.0, 0))
+
     def test_test_proof_defaults(self):
         proof = TestProof()
         self.assertEqual((proof.mode, proof.gate), ("require", "unit"))

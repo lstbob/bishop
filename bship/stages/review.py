@@ -5,9 +5,11 @@ from bship import agent, globs, review as rules
 from bship.graph import Stop
 
 
-def _changed(ctx) -> dict[str, list[str]]:
-    base = ctx.project.default_branch
-    return {repo: [p for _, p in globs.changed_files(wt, base)] for repo, wt in ctx.writable().items()}
+def changed_files(ctx) -> dict[str, list[str]]:
+    return {
+        repo: [p for _, p in globs.changed_files(wt, ctx.base_for(repo))]
+        for repo, wt in ctx.writable().items()
+    }
 
 
 def run(f, ctx) -> str:
@@ -22,7 +24,7 @@ def run(f, ctx) -> str:
         ctx, role="review", model=st.models["review"], prompt="review", schema=agent.REVIEW_SCHEMA,
         log_name=f"review-{n}", read_only=True, extra={"round": str(n), "previous_reviews": previous},
     )
-    kept, dropped = rules.filter_findings(result.data.get("findings", []), _changed(ctx))
+    kept, dropped = rules.filter_findings(result.data.get("findings", []), changed_files(ctx))
     data = {**result.data, "findings": kept}
     st.reviews.append(data)
     comment = rules.render_markdown(data, n, st.models["review"])
@@ -37,4 +39,5 @@ def run(f, ctx) -> str:
             raise Stop("needs_human", "review rounds exhausted with blocking findings")
         return "ok"
     st.findings_text = rules.render_fix_list(todo)
+    st.findings_kind = "review"
     return "findings"

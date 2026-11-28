@@ -4,7 +4,7 @@ from __future__ import annotations
 from bship import graph, shell
 from bship.graph import Stop
 from bship.stages import (
-    ci, context, converge, finish, pr, red_check, review, spec, spec_gate, spec_lint,
+    ci, context, converge, finish, pr, red_check, review, security, spec, spec_gate, spec_lint,
     tests_first, triage, workspace,
 )
 
@@ -19,6 +19,7 @@ FNS = {
     "red_check": red_check.run,
     "converge": converge.run,
     "review": review.run,
+    "security_review": security.run,
     "pr": pr.run,
     "ci": ci.run,
     "ci_fix": ci.fix,

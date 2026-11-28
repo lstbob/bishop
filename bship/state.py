@@ -52,6 +52,17 @@ class RunState:
     red_check: dict = field(default_factory=dict)
     red_retries: int = 0
     tests_feedback: str = ""
+    started_at: str = ""
+    active_seconds: float = 0.0
+    resume_after: str = ""
+    base: str = ""
+    kind: str = ""
+    e2e_branch: str = ""
+    e2e_base: str = ""
+    security_round: int = 0
+    detail: str = ""
+    security_reviews: list = field(default_factory=list)
+    findings_kind: str = "review"
 
     def advance(self, stage: str, note: str = "") -> None:
         self.stage = stage
@@ -105,3 +116,13 @@ def last_checkpoint(st: RunState) -> str:
         if stage in STAGES:
             return stage
     return "new"
+
+
+def resume_time(st: RunState) -> datetime | None:
+    if not st.resume_after:
+        return None
+    try:
+        when = datetime.fromisoformat(st.resume_after)
+    except ValueError:
+        return None
+    return when if when.tzinfo else when.astimezone()

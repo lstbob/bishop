@@ -50,6 +50,13 @@ def add_worktree(mirror: Path, path: Path, branch: str, base: str) -> None:
             ])
 
 
+def remote_branch_exists(mirror: Path, name: str) -> bool:
+    return shell.run(
+        ["git", "-C", str(mirror), "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{name}"],
+        check=False,
+    ).returncode == 0
+
+
 def add_detached(mirror: Path, path: Path, base: str) -> None:
     with repo_lock(str(mirror)):
         if path.exists():

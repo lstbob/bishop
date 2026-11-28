@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from bship import agent, gitops, guards, shell, state
+from bship.globs import any_match
 from bship.graph import Stop
 
 
@@ -10,7 +11,7 @@ def _allowed_dirs(ctx, repo: str) -> list[str] | None:
         return None
     dirs = [ctx.project.spec.dir]
     if ctx.e2e_configured and not ctx.e2e_repo:
-        dirs.append(ctx.project.e2e.features_dir)
+        dirs.append(ctx.e2e.features_dir)
     return dirs
 
 
@@ -20,7 +21,8 @@ def _revert_non_tests(f, ctx) -> None:
         if allowed is None:
             continue
         stray = guards.non_test_changes(
-            guards.changed_paths(wt), ctx.project.test_proof.test_globs, allowed
+            guards.changed_paths(wt),
+            ctx.project.test_proof.test_globs + ctx.project.test_support_globs, allowed,
         )
         guards.revert_paths(wt, stray, lambda m: f._log(ctx.st, m))
 
@@ -32,7 +34,10 @@ def commit_tests(f, ctx, subject: str) -> bool:
         if not guards.changed_paths(wt):
             continue
         sha = gitops.commit_all(wt, subject, "", f.cfg.commit_trailer)
-        files = shell.run(["git", "-C", str(wt), "show", "--name-only", "--format=", sha]).stdout.split()
+        files = [
+            p for p in shell.run(["git", "-C", str(wt), "show", "--name-only", "--format=", sha]).stdout.split()
+            if not any_match(p, ctx.project.test_support_globs)
+        ]
         st.tests_commit[repo] = sha
         st.test_files[repo] = sorted(set(st.test_files.get(repo, [])) | set(files))
         committed = True

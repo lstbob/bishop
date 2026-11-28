@@ -46,7 +46,7 @@ class TriageTest(unittest.TestCase):
     def test_open_pr_closes(self):
         prs = [{"number": 9, "headRefName": "feature/x", "body": "Fixes #7"}]
         self.assertEqual(triage(issue(), project(), prs, {}), ("skipped", "PR #9 already closes this issue"))
-        prs[0]["headRefName"] = "bship/7-x"
+        prs[0]["body"] += "\n---\n shipped by bship"
         self.assertEqual(triage(issue(), project(), prs, {})[0], "go")
         prs = [{"number": 9, "headRefName": "f", "body": "Part of #7"}]
         self.assertEqual(triage(issue(), project(), prs, {})[0], "go")
