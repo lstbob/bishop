@@ -15,6 +15,10 @@ export class LocalService {
     this.control('/api/runs/stop', { ref });
   }
 
+  resumeRun(ref: string): void {
+    this.control('/api/runs/resume', { ref });
+  }
+
   pause(): void {
     this.control('/api/pause', {});
   }

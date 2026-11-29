@@ -199,6 +199,41 @@ def cmd_stop(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_resume(cfg: Config, args: argparse.Namespace) -> int:
+    (owner, repo, number), = _parse_refs(cfg, [args.ref])
+    ref = f"{owner}/{repo}#{number}"
+    rd = state.run_dir(cfg.workdir, owner, repo, number)
+    st = state.load(rd)
+    if st is None:
+        print(f"{ref}: no run found")
+        return 1
+    if st.stage not in ("needs_human", "failed"):
+        print(f"{ref} is {st.stage}; only needs_human or failed runs can be resumed")
+        return 1
+    if not state.acquire_lock(rd):
+        print(f"{ref} is running")
+        return 1
+    try:
+        checkpoint = state.last_checkpoint(st)
+        st.advance(checkpoint, pipeline.RESUMED_BY_USER)
+        st.claimed = False
+        st.resume_after = ""
+        (rd / "stop-requested").unlink(missing_ok=True)
+        state.save(st, rd)
+        try:
+            gh.edit_labels(owner, repo, number, [cfg.trigger_label],
+                           ["bishop:needs-human", "bishop:failed", "bishop:paused"])
+            gh.comment(owner, repo, number,
+                       f"**bishop resumed:** a person resumed this run. "
+                       f"The watcher continues it from the `{st.node or checkpoint}` step.")
+        except Exception as exc:
+            print(f"label or comment failed: {exc}")
+    finally:
+        state.release_lock(rd)
+    print(f"{ref} is queued again from the {checkpoint} stage ({st.node or 'start'} step)")
+    return 0
+
+
 def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
     print(_usage_line(cfg))
     states = state.list_all(cfg.workdir)
@@ -417,6 +452,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("approve", help="approve work above the usage pause limit until the window resets")
     p = sub.add_parser("stop", help="stop a run now; continue it later with run --retry")
     p.add_argument("ref", metavar="REF")
+    p = sub.add_parser("resume", help="queue a stopped or failed run again from its last step")
+    p.add_argument("ref", metavar="REF")
     sub.add_parser("cost", help="show the spent budget from the ledger")
     sub.add_parser("status", help="show all run states")
     sub.add_parser("labels", help="create the bishop labels in every repo")
@@ -435,6 +472,7 @@ COMMANDS = {
     "labels": cmd_labels, "clean": cmd_clean, "propose-tests": cmd_propose_tests,
     "spec": cmd_spec, "graph": cmd_graph, "cost": cmd_cost, "notify-test": cmd_notify_test,
     "usage": cmd_usage, "pause": cmd_pause, "approve": cmd_approve, "stop": cmd_stop,
+    "resume": cmd_resume,
 }
 
 
