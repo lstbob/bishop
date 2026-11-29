@@ -15,23 +15,23 @@ forbidden_added_patterns = ["TODO", "FIXME"]
 [[project.gate]]
 name = "format"
 kind = "format"
-run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet format \"$sln\" --verbosity quiet"]
+run = ["sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); [ -n \"$sln\" ] || { echo \"bishop: no .sln or .slnx file at the repo root or one level down\" >&2; exit 2; }; dotnet format \"$sln\" --verbosity quiet"]
 exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui"]
 
 [[project.gate]]
 name = "build"
-run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet build \"$sln\" --nologo -v q"]
+run = ["sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); [ -n \"$sln\" ] || { echo \"bishop: no .sln or .slnx file at the repo root or one level down\" >&2; exit 2; }; dotnet build \"$sln\" --nologo -v q"]
 exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui"]
 
 [[project.gate]]
 name = "unit"
-run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --logger \"console;verbosity=normal\" --filter \"FullyQualifiedName!~Integration&Category!=e2e\""]
+run = ["sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); [ -n \"$sln\" ] || { echo \"bishop: no .sln or .slnx file at the repo root or one level down\" >&2; exit 2; }; dotnet test \"$sln\" --nologo -v q --logger \"console;verbosity=normal\" --filter \"FullyQualifiedName!~Integration&Category!=e2e\""]
 exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui", "tsqr-e2e"]
 retries = 1
 
 [[project.gate]]
 name = "integration"
-run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --logger \"console;verbosity=normal\" --filter \"FullyQualifiedName~Integration\""]
+run = ["sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); [ -n \"$sln\" ] || { echo \"bishop: no .sln or .slnx file at the repo root or one level down\" >&2; exit 2; }; dotnet test \"$sln\" --nologo -v q --logger \"console;verbosity=normal\" --filter \"FullyQualifiedName~Integration\""]
 exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui", "tsqr-e2e"]
 retries = 1
 only_if_glob = "tests/**/*Integration*.csproj"
@@ -40,7 +40,7 @@ timeout_sec = 2400
 [[project.gate]]
 name = "deps"
 when = "deps"
-run = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet list \"$sln\" package --vulnerable --include-transitive 2>&1 | tee /dev/stderr | grep -qE \"\\b(High|Critical)\\b\" && exit 1 || exit 0"]
+run = ["sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); [ -n \"$sln\" ] || { echo \"bishop: no .sln or .slnx file at the repo root or one level down\" >&2; exit 2; }; dotnet list \"$sln\" package --vulnerable --include-transitive 2>&1 | tee /dev/stderr | grep -qE \"\\b(High|Critical)\\b\" && exit 1 || exit 0"]
 exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui", "tsqr-e2e"]
 
 [[project.gate]]
@@ -82,7 +82,7 @@ needs_repos = ["*"]
 up = ["bash \"$BISHOP_RUN_DIR/tsqr-deploy/e2e/stack-up.sh\""]
 down = ["bash \"$BISHOP_RUN_DIR/tsqr-deploy/e2e/stack-down.sh\""]
 logs = ["docker compose -p \"$BISHOP_COMPOSE_PROJECT\" logs --no-color --tail 300"]
-api = ["sln=$(ls *.sln *.slnx 2>/dev/null | head -1); dotnet test \"$sln\" --nologo -v q --logger \"console;verbosity=normal\" --filter \"Category=e2e\""]
+api = ["sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); [ -n \"$sln\" ] || { echo \"bishop: no .sln or .slnx file at the repo root or one level down\" >&2; exit 2; }; dotnet test \"$sln\" --nologo -v q --logger \"console;verbosity=normal\" --filter \"Category=e2e\""]
 ui = []
 timeout_sec = 3000
 env = { BISHOP_DEPLOY_ENV = "~/dev/tsqr/tsqr-deploy/.env" }
