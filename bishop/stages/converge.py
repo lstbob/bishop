@@ -77,7 +77,8 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
             st.impl = data
             if data.get("status") == "blocked":
                 raise Stop("needs_human", "implement: " + data.get("summary", ""))
-        if _hashes(ctx) == before and not (first and st.tests_commit):
+        gates_pending = bool(st.tests_commit) and not st.gates
+        if _hashes(ctx) == before and not gates_pending:
             if kind == "review":
                 _progress(ctx, n, trigger, [], None, data)
                 return "ok"
