@@ -1,0 +1,56 @@
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #1c2128;
+  --muted: #667085;
+  --border: #d9dde3;
+  --link: #0b5fd6;
+  --ok: #1a7f37;
+  --bad: #cf222e;
+  --warn: #b7791f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1216;
+    --surface: #181c22;
+    --text: #e6e9ee;
+    --muted: #98a2b3;
+    --border: #2d333b;
+    --link: #6ea8fe;
+    --ok: #3fb950;
+    --bad: #f85149;
+    --warn: #d29922;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; padding: 1rem 1.5rem; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, sans-serif; }
+a { color: var(--link); }
+h1, h2, h3, h4 { margin: 1rem 0 0.5rem; }
+h1 { margin: 0; }
+h2 { border-bottom: 2px solid var(--border); padding-bottom: 0.25rem; }
+button { padding: 0.35rem 0.9rem; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); cursor: pointer; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; background: var(--surface); }
+th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.note { max-width: 32rem; }
+.mono { font-family: ui-monospace, monospace; font-size: 0.78rem; word-break: break-all; }
+.muted { color: var(--muted); }
+.count { color: var(--muted); font-weight: 400; margin-left: 0.4rem; }
+.banner { margin: 0.75rem 0; padding: 0.6rem 1rem; border-radius: 6px; background: var(--bad); color: #fff; }
+.error-text { color: var(--bad); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 0.5rem 1rem 1rem; margin-bottom: 1rem; }
+.card ul { margin: 0; padding-left: 1.1rem; }
+.chip { display: inline-block; margin-left: 0.4rem; padding: 0 0.5rem; border: 1px solid var(--border);
+  border-radius: 999px; font-size: 0.75rem; color: var(--muted); }
+.chip.bad { color: var(--bad); border-color: var(--bad); }
+.dot { display: inline-block; width: 0.7rem; height: 0.7rem; margin-right: 0.4rem; border-radius: 50%;
+  background: var(--muted); }
+.dot.success { background: var(--ok); }
+.dot.failure { background: var(--bad); }
+.dot.pending { background: var(--warn); }
