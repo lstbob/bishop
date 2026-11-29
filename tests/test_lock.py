@@ -29,3 +29,18 @@ class RunLockTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CircuitSkipTests(unittest.TestCase):
+    def test_runs_not_started_do_not_count(self):
+        from bishop.pipeline import Circuit
+        c = Circuit(3)
+        failed = state.RunState("o", "r", 1)
+        failed.stage = "failed"
+        skipped = state.RunState("o", "r", 2)
+        skipped.stage = "not_started"
+        c.record("o/r#1", failed)
+        for n in range(5):
+            c.record(f"o/r#{n + 2}", skipped)
+        self.assertEqual(c.streak, 1)
+        self.assertFalse(c.tripped)
