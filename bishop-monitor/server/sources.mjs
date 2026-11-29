@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { readFile, readdir, access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import { mapRun, sortRuns } from './mapRun.mjs';
 
 const run = promisify(execFile);
 const TOML_PY = "import tomllib,json,sys; print(json.dumps(tomllib.load(open(sys.argv[1],'rb'))))";
+const BISHOP_DIR = process.env.BISHOP_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const GH_TTL_MS = 60_000;
 const GH_CONCURRENCY = 4;
 
@@ -36,7 +38,39 @@ export async function readConfig() {
     workdir: expand(main.factory?.workdir ?? '~/.bishop'),
     triggerLabel: main.factory?.trigger_label ?? 'bishop',
     repos: [...repos],
+    thresholds: {
+      pauseAt: main.limits?.usage_pause_at ?? 0.7,
+      warnAt: main.limits?.usage_warn_at ?? 0.6,
+    },
   };
+}
+
+async function readJson(file) {
+  try {
+    return JSON.parse(await readFile(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+export const readUsage = (workdir) => readJson(path.join(workdir, 'usage.json'));
+
+export const readPause = (workdir) => readJson(path.join(workdir, 'pause.json'));
+
+export async function runBishop(args) {
+  try {
+    const { stdout, stderr } = await run('python3', ['-m', 'bishop', ...args], {
+      cwd: BISHOP_DIR,
+      timeout: 60_000,
+    });
+    return { ok: true, code: 0, output: `${stdout}${stderr}`.slice(-2000) };
+  } catch (err) {
+    return {
+      ok: false,
+      code: typeof err.code === 'number' ? err.code : null,
+      output: `${err.stdout ?? ''}${err.stderr ?? ''}`.slice(-2000) || String(err.message ?? err).slice(-2000),
+    };
+  }
 }
 
 export async function readRuns(workdir) {

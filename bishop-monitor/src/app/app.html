@@ -7,11 +7,22 @@
   <div class="banner" role="alert">{{ e }}</div>
 }
 
+@if (local.notice(); as n) {
+  <div class="banner info" role="status">{{ n }}</div>
+}
+
 <main>
   <section>
     <h2>Local</h2>
     @if (local.data(); as d) {
-      <app-watcher-bar [watcher]="d.watcher" [circuitOpen]="d.circuitOpen" [costToday]="d.costToday" />
+      <app-watcher-bar
+        [watcher]="d.watcher"
+        [circuitOpen]="d.circuitOpen"
+        [costToday]="d.costToday"
+        [usage]="d.usage"
+        [pause]="d.pause"
+        [thresholds]="d.thresholds"
+      />
       <h3>Runs</h3>
       <app-runs-table [runs]="d.runs" />
       <h3>Processes</h3>

@@ -7,3 +7,19 @@ test('page shows Local and GitHub sections and the watcher bar', async ({ page }
   await expect(page.getByRole('heading', { name: 'GitHub', exact: true })).toBeVisible();
   await expect(page.getByTestId('watcher-bar')).toBeVisible();
 });
+
+test('usage area and a gate button are visible', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('usage')).toBeVisible();
+  const button = page.getByRole('button', { name: /^(Pause bishop|Approve and continue)$/ });
+  await expect(button).toBeVisible();
+});
+
+test('a POST to /api/pause is rejected in read-only mode', async ({ page }) => {
+  await page.goto('/');
+  const status = await page.evaluate(async () => {
+    const r = await fetch('/api/pause', { method: 'POST', headers: { 'X-Bishop-Monitor': '1' } });
+    return r.status;
+  });
+  expect(status).toBe(403);
+});

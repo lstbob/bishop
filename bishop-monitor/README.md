@@ -13,7 +13,23 @@ bishop-monitor is a local dashboard for the bishop software factory.
 
 - The server binds only to 127.0.0.1.
 - The server rejects requests with a different Host header.
-- The app is read-only. It never changes bishop files or GitHub data.
+- The app is read-only, except for the three controls in the Controls section.
+
+## Controls
+
+- The Stop button is in each row of the Working and Waiting runs. It runs `bishop stop OWNER/REPO#N`.
+- The Pause bishop button runs `bishop pause`. Bishop then starts no new agent calls.
+- The Approve and continue button runs `bishop approve`. It shows when bishop is paused.
+- Each button asks for confirmation first. The output of the command shows in a banner.
+- The usage bars show each usage window. They turn amber at the warning level and red at the pause level.
+
+Safety rules:
+
+- The server binds only to 127.0.0.1.
+- Each POST request needs the header `X-Bishop-Monitor: 1`.
+- If a POST request has an Origin header, the origin must be the address of this server.
+- A run reference must match `OWNER/REPO#N`. The server rejects all other values.
+- Set `BISHOP_MONITOR_READONLY=1` to start a read-only server. It rejects every POST request with status 403.
 
 ## Requirements
 
@@ -52,6 +68,9 @@ The dev server sends `/api` requests to http://127.0.0.1:4310.
 ## Configuration
 
 - `BISHOP_MONITOR_PORT` sets the server port. The default is 4310.
+
+- `BISHOP_MONITOR_READONLY` set to `1` rejects all control requests.
+- `BISHOP_DIR` sets the folder where the server runs `python3 -m bishop`. The default is the parent of this folder.
 
 ## Sources
 
