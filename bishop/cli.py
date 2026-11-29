@@ -218,6 +218,7 @@ def cmd_resume(cfg: Config, args: argparse.Namespace) -> int:
         st.advance(checkpoint, pipeline.RESUMED_BY_USER)
         st.claimed = False
         st.resume_after = ""
+        st.gates = []
         (rd / "stop-requested").unlink(missing_ok=True)
         state.save(st, rd)
         try:

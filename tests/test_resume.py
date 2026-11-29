@@ -23,6 +23,7 @@ def make_run(workdir, stages):
         st.advance(stage)
     st.claimed = True
     st.resume_after = "2030-01-01T00:00:00+00:00"
+    st.gates = [{"gate": "e2e-up", "code": 1}]
     state.save(st, rd)
     return rd
 
@@ -43,6 +44,7 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(st.stage, "gated")
             self.assertFalse(st.claimed)
             self.assertEqual(st.resume_after, "")
+            self.assertEqual(st.gates, [])
             self.assertFalse((rd / "stop-requested").exists())
             edit.assert_called_once_with(
                 "o", "r", 7, ["bishop"], ["bishop:needs-human", "bishop:failed", "bishop:paused"])
