@@ -508,12 +508,15 @@ class Factory:
         if not found:
             return False
         until = usage.approve(self.cfg.workdir, self.now())
-        self._log_plain(f"approved by the label {APPROVE_LABEL} until {until:%H:%M}")
+        text = f"bishop continues until {until:%H:%M}, when the usage window resets" if until else (
+            "the manual pause is removed; the usage pause stays active"
+        )
+        self._log_plain(f"approved by the label {APPROVE_LABEL}: {text}")
         for ref in found:
             try:
                 gh.edit_labels(*ref, [], [APPROVE_LABEL])
                 gh.comment(
-                    *ref, f"**bishop approved:** bishop continues until {until:%H:%M}, when the usage window resets.",
+                    *ref, f"**bishop approved:** {text}.",
                 )
             except Exception as exc:
                 self._log_plain(f"[{ref[1]}#{ref[2]}] approve label or comment failed: {exc}")

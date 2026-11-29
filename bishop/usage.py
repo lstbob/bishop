@@ -182,8 +182,15 @@ def evaluate(
     return Gate(status, window, utilization, resets_at, reason, changed, previous)
 
 
-def approve(workdir: Path, now: datetime) -> datetime:
+def approve(workdir: Path, now: datetime) -> datetime | None:
     data = read_pause(workdir)
+    if data.get("manual"):
+        data.pop("approved_until", None)
+        data.update({
+            "manual": False, "status": "ok", "reason": "the manual pause is removed", "since": _now_iso(now),
+        })
+        write_pause(workdir, data)
+        return None
     resets_at = int(data.get("resets_at") or 0)
     until = datetime.fromtimestamp(resets_at).astimezone() if resets_at > now.timestamp() else None
     until = until or now + timedelta(hours=APPROVAL_HOURS)
