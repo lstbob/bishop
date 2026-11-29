@@ -79,6 +79,25 @@ class ConvergeTest(unittest.TestCase):
                 h.run(max_iter=3)
         self.assertEqual(caught.exception.reason, "gates still fail after 3 iterations: unit")
 
+    def test_retry_without_changes_runs_gates_after_tests_first(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Harness(d, [None])
+            h.hashes = lambda ctx: "same"
+            h.ctx.st.impl = {"status": "done"}
+            h.ctx.st.tests_commit = {"r": "abc"}
+            self.assertEqual(h.run(), "ok")
+
+    def test_no_changes_after_gates_ran_stops(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Harness(d, [None])
+            h.hashes = lambda ctx: "same"
+            h.ctx.st.impl = {"status": "done"}
+            h.ctx.st.tests_commit = {"r": "abc"}
+            h.ctx.st.gates = [entry()]
+            with self.assertRaises(Stop) as caught:
+                h.run()
+        self.assertEqual(caught.exception.reason, "implement produced no changes")
+
     def test_review_commit_subject(self):
         with tempfile.TemporaryDirectory() as d:
             h = Harness(d, [None])
