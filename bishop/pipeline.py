@@ -310,6 +310,8 @@ class Factory:
 
     def _remove_run(self, owner: str, repo: str, number: int, project: Project) -> None:
         rd = state.run_dir(self.cfg.workdir, owner, repo, number)
+        loaded = state.load(rd)
+        branch = loaded.branch if loaded else ""
         names = {repo, project.e2e.repo, *project.context_repos, *project.repos} - {""}
         for name in names:
             mirror = gitops.mirror_path(self.cfg.workdir, owner, name)
@@ -323,6 +325,8 @@ class Factory:
             mirror = gitops.mirror_path(self.cfg.workdir, owner, name)
             if mirror.exists():
                 shell.run(["git", "-C", str(mirror), "worktree", "prune"], check=False)
+                if branch:
+                    shell.run(["git", "-C", str(mirror), "branch", "-D", branch], check=False)
 
     def values(self, ctx: Ctx, **extra: str) -> dict[str, str]:
         return values.prompt_values(self, ctx, **extra)
