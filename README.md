@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon/bishop-256.png" width="180" alt="bishop icon: a winking bishop in a mitre"></p>
+
 # bishop
 
 bishop is a software factory for any repository. It takes a GitHub issue and makes a pull request (PR) that is specified, tested first, implemented, verified by gates, and reviewed by artificial intelligence (AI). A human merges the PR.

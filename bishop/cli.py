@@ -84,6 +84,8 @@ def _wait_for_limits(factory, refs, results, args, sleep=time.sleep) -> list:
 
 
 def cmd_watch(cfg: Config, args: argparse.Namespace) -> int:
+    from bishop import banner
+    banner.print_logo()
     ok = pipeline.Factory(cfg).watch(args.interval, args.once, args.complexity, args.reset_circuit)
     return 0 if ok else 3
 
