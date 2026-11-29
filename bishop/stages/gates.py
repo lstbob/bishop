@@ -18,7 +18,7 @@ def _ensure_needs(f, ctx, gate) -> None:
     st = ctx.st
     names = ctx.project.repos if "*" in gate.needs_repos else gate.needs_repos
     for name in names:
-        if name in (st.repo, ctx.e2e_repo) or (ctx.rd / name).exists():
+        if name in (st.repo, ctx.e2e_repo):
             continue
         mirror = gitops.ensure_mirror(f.cfg.workdir, st.owner, name)
         gitops.add_detached(mirror, ctx.rd / name, branching.read_branch(
