@@ -1,0 +1,88 @@
+export interface RunView {
+  ref: string;
+  owner: string;
+  repo: string;
+  number: number;
+  stage: string | null;
+  group: string;
+  node: string | null;
+  branch: string | null;
+  pr: number | null;
+  reviewRound: number;
+  ciRound: number;
+  costUsd: number;
+  lastNote: string | null;
+  updatedAt: string | null;
+  resumeAfter: string | null;
+  issueUrl: string;
+}
+
+export interface Watcher {
+  activeState: string;
+  subState: string;
+  mainPid: number | null;
+  since: string | null;
+}
+
+export interface ProcessInfo {
+  pid: number;
+  elapsedSec: number;
+  args: string;
+}
+
+export interface LocalData {
+  generatedAt: string;
+  watcher: Watcher;
+  circuitOpen: boolean;
+  costToday: number;
+  processes: ProcessInfo[];
+  runs: RunView[];
+}
+
+export interface GhIssue {
+  number: number;
+  title: string;
+  labels: string[];
+  url: string;
+  updatedAt: string;
+}
+
+export interface GhPr {
+  number: number;
+  title: string;
+  headRefName: string;
+  baseRefName: string;
+  url: string;
+  isDraft: boolean;
+  updatedAt: string;
+  checks: 'failure' | 'pending' | 'success' | 'none';
+}
+
+export interface GhRun {
+  databaseId: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  headBranch: string;
+  event: string;
+  createdAt: string;
+  url: string;
+}
+
+export interface GhRepo {
+  repo: string;
+  issues: GhIssue[];
+  prs: GhPr[];
+  runs: GhRun[];
+  error?: string;
+}
+
+export interface GithubData {
+  generatedAt: string;
+  cachedUntil: string;
+  repos: GhRepo[];
+}
+
+export interface LogData {
+  lines: string[];
+}
