@@ -29,3 +29,32 @@ class RunLockTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CircuitSkipTests(unittest.TestCase):
+    def test_runs_not_started_do_not_count(self):
+        from bishop.pipeline import Circuit
+        c = Circuit(3)
+        failed = state.RunState("o", "r", 1)
+        failed.stage = "failed"
+        skipped = state.RunState("o", "r", 2)
+        skipped.stage = "not_started"
+        c.record("o/r#1", failed)
+        for n in range(5):
+            c.record(f"o/r#{n + 2}", skipped)
+        self.assertEqual(c.streak, 1)
+        self.assertFalse(c.tripped)
+
+
+class PrTitleTests(unittest.TestCase):
+    def test_title_comes_from_the_issue_without_prefix_and_parent(self):
+        from bishop.stages.pr import pr_title
+        self.assertEqual(
+            pr_title("[Bug] Remove the commit retry (Part of lstbob/tsqr-domain#5)", "Pin a package", 32),
+            "Remove the commit retry",
+        )
+
+    def test_falls_back_to_the_commit_subject(self):
+        from bishop.stages.pr import pr_title
+        self.assertEqual(pr_title("", "Fix the guard", 46), "Fix the guard")
+        self.assertEqual(pr_title("", "", 46), "Implement #46")

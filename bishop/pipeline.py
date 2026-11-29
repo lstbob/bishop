@@ -132,11 +132,11 @@ class Factory:
             self._log(st, "another process runs this issue; skipped")
             return st
         try:
-            return self._run_locked(owner, repo, number, project, rd, complexity, until, spec_only, retry)
+            return self._run_locked(owner, repo, number, project, rd, complexity, until, spec_only, retry, fresh)
         finally:
             state.release_lock(rd)
 
-    def _run_locked(self, owner, repo, number, project, rd, complexity, until, spec_only, retry) -> RunState:
+    def _run_locked(self, owner, repo, number, project, rd, complexity, until, spec_only, retry, fresh=False) -> RunState:
         from bishop import stages
         cfg = self.cfg
         st = state.load(rd) or RunState(owner, repo, number)
@@ -325,6 +325,8 @@ class Factory:
             result = None
             if should_start is not None and not should_start():
                 self._log_plain(f"[{ref[1]}#{ref[2]}] skipped: circuit open")
+                result = RunState(*ref)
+                result.stage = "not_started"
             else:
                 try:
                     result = self.run_issue(*ref, fresh=fresh, complexity=complexity, until=until, retry=retry)
