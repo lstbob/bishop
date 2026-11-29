@@ -34,6 +34,7 @@ Title: {{issue_title}}
 
 - Follow the project instructions in `{{run_dir}}/CLAUDE.md` and in this repository. The context repositories in `{{run_dir}}` ({{context_repos}}) are read-only. Change files only in the writable worktrees: {{worktrees}}
 - The tests are already written and committed. Make them pass. Do not change, delete, or skip any test file or step definition; bishop reverts such changes. If a test is wrong, report it in `test_issues` with the reason.
+- A failing test means the product code is wrong. Fix the code, also outside the files that the plan names if the cause is there. Never make a test pass by changing what it checks.
 - Make the smallest complete change that meets every acceptance criterion.
 - Match the style and the patterns of the surrounding code.
 - Do not add comments that narrate or justify the change. A comment may only state a constraint that the code cannot show.
