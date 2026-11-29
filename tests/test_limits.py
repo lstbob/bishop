@@ -24,6 +24,28 @@ def make_factory(workdir, **over):
     return Factory(cfg, log=lambda msg: None)
 
 
+class ApproveLabelTests(unittest.TestCase):
+    def test_label_approves_and_is_removed(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = make_factory(d)
+            usage.pause(Path(d), datetime.now().astimezone())
+            with mock.patch.object(gh, "list_labeled", return_value=[(7, "t")]), \
+                    mock.patch.object(gh, "edit_labels") as edit, \
+                    mock.patch.object(gh, "comment") as comment:
+                self.assertTrue(f._approve_by_label())
+            edit.assert_called_once_with("o", "r", 7, [], ["bishop:approve"])
+            self.assertIn("bishop approved", comment.call_args.args[3])
+            self.assertEqual(f.usage_gate().status, "approved")
+
+    def test_no_label_keeps_the_pause(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = make_factory(d)
+            usage.pause(Path(d), datetime.now().astimezone())
+            with mock.patch.object(gh, "list_labeled", return_value=[]):
+                self.assertFalse(f._approve_by_label())
+            self.assertEqual(f.usage_gate().status, "paused")
+
+
 class LedgerTests(unittest.TestCase):
     def test_append_spent_summary(self):
         with tempfile.TemporaryDirectory() as d:

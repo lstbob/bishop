@@ -179,7 +179,7 @@ bishop reads the Claude usage windows (5-hour and 7-day) from each agent call. I
 
 To continue after a pause:
 
-1. Run `bishop approve`, or use the Approve button in bishop-monitor. The approval lasts until the usage window resets.
+1. Add the label `bishop:approve` to any issue in a bishop repo (for example, from the GitHub mobile app). The watcher sees it within one poll interval, approves, removes the label, and comments. Or run `bishop approve`, or use the Approve button in bishop-monitor. The approval lasts until the usage window resets.
 2. Or wait. When the window resets, bishop resumes by itself and comments on each paused issue.
 
 Other commands:
@@ -244,6 +244,7 @@ Add these two secrets to the target repository:
 | `bishop:ready` | The PR waits for a human merge. |
 | `bishop:needs-human` | bishop stopped. The issue comment gives the reason. |
 | `bishop:paused` | bishop paused because Claude usage is high. It resumes after an approval or a reset. |
+| `bishop:approve` | A person approves a paused bishop. bishop removes the label and continues. |
 | `bishop:failed` | An error occurred. The comment gives the stage and the run folder. |
 | `bishop:spec-review` | The spec waits for review. |
 | `bishop:spec-approved` | A human approved the spec. The run continues. |
