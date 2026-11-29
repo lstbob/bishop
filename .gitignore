@@ -3,4 +3,5 @@ __pycache__/
 .venv/
 build/
 dist/
-bship.toml
+bishop.toml
+corrections_on_the_pipeline.txt

@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bship.detect import detect, node_pm, preset_gates
-from bship.initcmd import render_project_toml
+from bishop.detect import detect, node_pm, preset_gates
+from bishop.initcmd import render_project_toml
 
 
 def make(root: Path, *files: str, **content: str) -> Path:
@@ -42,7 +42,7 @@ class DetectTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = make(Path(d), "package.json", **{"package.json": json.dumps(pkg)})
             gates = {g.name: g for g in preset_gates(root)}
-            self.assertEqual(list(gates), ["install", "format", "build"])
+            self.assertEqual(list(gates), ["install", "format", "build", "deps"])
             self.assertEqual(gates["install"].run, ["npm ci --no-audit --no-fund"])
             self.assertEqual(gates["format"].kind, "format")
 
@@ -51,13 +51,13 @@ class DetectTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = make(Path(d), "package.json", "pnpm-lock.yaml", **{"package.json": json.dumps(pkg)})
             gates = {g.name: g for g in preset_gates(root)}
-            self.assertEqual(list(gates), ["install", "lint", "unit"])
+            self.assertEqual(list(gates), ["install", "lint", "unit", "deps"])
             self.assertEqual(gates["install"].run, ["pnpm install --frozen-lockfile"])
 
     def test_dotnet_presets(self):
         with tempfile.TemporaryDirectory() as d:
             gates = preset_gates(make(Path(d), "A.sln"))
-            self.assertEqual([g.name for g in gates], ["format", "build", "unit", "integration"])
+            self.assertEqual([g.name for g in gates], ["format", "build", "unit", "integration", "deps"])
             self.assertTrue(gates[2].run[0].startswith("sln=$(ls"))
             self.assertEqual(gates[3].only_if_glob, "**/*Integration*.csproj")
 
