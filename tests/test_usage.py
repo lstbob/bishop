@@ -127,10 +127,22 @@ class EvaluateTests(unittest.TestCase):
 
 
 class ApproveTests(unittest.TestCase):
+    def test_approve_after_manual_pause_keeps_the_usage_gate(self):
+        with tempfile.TemporaryDirectory() as d:
+            wd = Path(d)
+            now = datetime.now().astimezone()
+            usage.pause(wd, now)
+            self.assertIsNone(usage.approve(wd, now))
+            data = usage.read_pause(wd)
+            self.assertFalse(data["manual"])
+            self.assertNotIn("approved_until", data)
+            snap = usage.Snapshot(now.isoformat(), [usage.Window("five_hour", 0.75, 0)])
+            self.assertEqual(usage.evaluate(wd, snap, 0.70, 0.60, now).status, "paused")
+
     def test_approve_until_window_reset(self):
         with tempfile.TemporaryDirectory() as d:
             reset = int((NOW + timedelta(hours=2)).timestamp())
-            usage.write_pause(Path(d), {"status": "paused", "resets_at": reset, "manual": True})
+            usage.write_pause(Path(d), {"status": "paused", "resets_at": reset, "manual": False})
             until = usage.approve(Path(d), NOW)
             self.assertEqual(int(until.timestamp()), reset)
             data = usage.read_pause(Path(d))
