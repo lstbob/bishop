@@ -33,9 +33,12 @@ max_verify_attempts = 3
 max_review_rounds = 3
 max_ci_rounds = 2
 stage_timeout_sec = 3600
+usage_pause_at = 0.70
+usage_warn_at = 0.60
+usage_probe_minutes = 10
 
 [notify]
-on = ["needs_human", "failed", "circuit_open", "daily_budget"]
+on = ["needs_human", "failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause"]
 github_repo = "lstbob/bishop"
 assignee = "lstbob"
 

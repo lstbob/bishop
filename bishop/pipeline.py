@@ -9,14 +9,23 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from bishop import agent, gh, gitops, graph, ledger, notify, prompts, shell, state, values
+from bishop import agent, gh, gitops, graph, ledger, notify, prompts, shell, state, usage, values
 from bishop.config import Config, E2ECfg, Project, e2e_for
 from bishop.graph import Stop
 from bishop.state import RunState
 
 LABELS = gh.BISHOP_LABELS
+STOPPED_BY_USER = "stopped by the user"
+PAUSED_PREFIX = "paused: "
 
 __all__ = ["Stop", "Ctx", "Factory", "LABELS"]
+
+
+def stopped_comment(st: RunState) -> str:
+    return (
+        "**bishop stopped:** a person stopped this run.\n\n"
+        f"To continue from the last step, run `bishop run --retry {st.owner}/{st.repo}#{st.number}`."
+    )
 
 
 @dataclass
@@ -96,6 +105,8 @@ class Circuit:
 
     def record(self, ref: str, result: RunState | None) -> None:
         stage = result.stage if result else None
+        if stage == "needs_human" and result.history and result.history[-1].get("note") == STOPPED_BY_USER:
+            return
         if stage is None or stage in ("failed", "needs_human"):
             self.streak += 1
             self.refs.append(ref)
@@ -148,6 +159,7 @@ class Factory:
             self._log(st, f"already {st.stage}; use --fresh to rerun")
             return st
         if retry:
+            (rd / "stop-requested").unlink(missing_ok=True)
             st.active_seconds = 0.0
             st.resume_after = ""
         resume = state.resume_time(st)
@@ -210,6 +222,12 @@ class Factory:
         st, rd = ctx.st, ctx.rd
         st.advance(stop.stage, stop.reason)
         self._log(st, f"stopped ({stop.stage}): {stop.reason}")
+        if stop.reason == STOPPED_BY_USER:
+            self._finish_user_stop(st, rd, ctx.spec_only)
+            return
+        if stop.reason.startswith(PAUSED_PREFIX):
+            self._finish_pause(ctx, stop.reason[len(PAUSED_PREFIX):])
+            return
         if not ctx.spec_only:
             if stop.stage == "needs_human":
                 self.notify_run(ctx, "needs_human", "needs_human", stop.reason)
@@ -231,6 +249,41 @@ class Factory:
                         st.owner, st.repo, st.number,
                         f"**bishop stopped ({stop.stage}):** {stop.reason}\n\nRun folder: `{rd}`",
                     )
+            except Exception as exc:
+                self._log(st, f"label or comment failed: {exc}")
+        state.save(st, rd)
+
+    def _finish_user_stop(self, st: RunState, rd: Path, spec_only: bool = False) -> None:
+        if not spec_only:
+            try:
+                gh.edit_labels(
+                    st.owner, st.repo, st.number, ["bishop:needs-human"],
+                    ["bishop:in-progress", self.cfg.trigger_label, "bishop:paused"],
+                )
+                gh.comment(st.owner, st.repo, st.number, stopped_comment(st))
+            except Exception as exc:
+                self._log(st, f"label or comment failed: {exc}")
+        (rd / "stop-requested").unlink(missing_ok=True)
+        state.save(st, rd)
+
+    def _finish_pause(self, ctx: Ctx, reason: str) -> None:
+        st, rd = ctx.st, ctx.rd
+        if not ctx.spec_only:
+            try:
+                gh.edit_labels(
+                    st.owner, st.repo, st.number, [self.cfg.trigger_label, "bishop:paused"],
+                    ["bishop:in-progress"],
+                )
+                gh.comment(
+                    st.owner, st.repo, st.number,
+                    f"**bishop paused:** {reason}.\n\nThe run keeps its progress. It resumes from the "
+                    f"`{st.node}` step after an approval (`bishop approve`) or after the usage window resets.",
+                )
+                data = usage.read_pause(self.cfg.workdir)
+                ref = f"{st.owner}/{st.repo}#{st.number}"
+                if ref not in data.setdefault("notified_refs", []):
+                    data["notified_refs"].append(ref)
+                usage.write_pause(self.cfg.workdir, data)
             except Exception as exc:
                 self._log(st, f"label or comment failed: {exc}")
         state.save(st, rd)
@@ -277,6 +330,10 @@ class Factory:
         read_only: bool, extra: dict | None = None, suffix: str = "",
     ) -> agent.AgentResult:
         text = prompts.render(prompt, **self.values(ctx, **(extra or {}))) + suffix
+        self._check_stop(ctx)
+        gate = self.usage_gate()
+        if gate.status == "paused":
+            raise Stop("waiting", "paused: " + gate.reason)
         if self.daily_budget_used():
             raise Stop("waiting", f"the daily budget of ${self.cfg.max_cost_usd_per_day:.2f} is used")
         try:
@@ -292,6 +349,12 @@ class Factory:
             resume = reset + timedelta(minutes=2)
             ctx.st.resume_after = resume.isoformat(timespec="seconds")
             raise Stop("waiting", f"usage limit ({limit.kind}); resumes at {resume:%H:%M}") from limit
+        except agent.AgentError:
+            self._check_stop(ctx)
+            raise
+        if result.usage:
+            usage.save_snapshot(self.cfg.workdir, result.usage)
+        self._check_stop(ctx)
         ctx.st.cost_usd += result.cost_usd
         ledger.append(self.cfg.workdir, {
             "at": datetime.now().isoformat(timespec="seconds"),
@@ -302,6 +365,42 @@ class Factory:
         if limit and ctx.st.cost_usd > limit:
             raise Stop("needs_human", f"cost ${ctx.st.cost_usd:.2f} is above the limit")
         return result
+
+    def _check_stop(self, ctx: Ctx) -> None:
+        if (ctx.rd / "stop-requested").exists():
+            raise Stop("needs_human", STOPPED_BY_USER)
+
+    def usage_gate(self) -> usage.Gate:
+        limits = self.cfg.limits
+        snap = usage.load_snapshot(self.cfg.workdir)
+        gate = usage.evaluate(self.cfg.workdir, snap, limits.usage_pause_at, limits.usage_warn_at, self.now())
+        if gate.changed:
+            self._on_gate_change(gate)
+        return gate
+
+    def _on_gate_change(self, gate: usage.Gate) -> None:
+        if gate.status == "warn":
+            pause_at = round(self.cfg.limits.usage_pause_at * 100)
+            self._log_plain(f"usage warning: {gate.reason}")
+            self.notify_factory(
+                "usage_warning", "bishop: Claude usage is close to the pause limit", gate.reason,
+                f"bishop pauses at {pause_at}%. To pause now, run `bishop pause` or use bishop-monitor.",
+            )
+        elif gate.status == "paused":
+            manual = usage.read_pause(self.cfg.workdir).get("manual")
+            title = "bishop: paused by the user" if manual else "bishop: paused at high Claude usage"
+            self._log_plain(f"paused: {gate.reason}")
+            self.notify_factory(
+                "usage_pause", title, gate.reason,
+                "To continue, run `bishop approve` or use the Approve button in bishop-monitor. "
+                f"Otherwise bishop resumes by itself after the usage window resets{self._reset_suffix(gate)}.",
+            )
+
+    @staticmethod
+    def _reset_suffix(gate: usage.Gate) -> str:
+        if not gate.resets_at:
+            return ""
+        return f" at {datetime.fromtimestamp(gate.resets_at):%H:%M}"
 
     def daily_budget_used(self) -> bool:
         limit = self.cfg.max_cost_usd_per_day
@@ -375,6 +474,55 @@ class Factory:
             "\n".join(f"- {ref}" for ref in circuit.refs),
         )
 
+    def _tagged_refs(self) -> list[tuple[str, str, int]]:
+        refs: list[tuple[str, str, int]] = []
+        labels = (self.cfg.trigger_label, "bishop:spec-review", "bishop:in-progress", "bishop:paused")
+        for project in self.cfg.projects:
+            for repo in project.repos:
+                for label in labels:
+                    try:
+                        for number, _title in gh.list_labeled(project.owner, repo, label):
+                            ref = (project.owner, repo, number)
+                            if ref not in refs:
+                                refs.append(ref)
+                    except Exception as exc:
+                        self._log_plain(f"[{repo}] list failed: {exc}")
+        return refs
+
+    def _mark_paused_items(self, gate: usage.Gate) -> None:
+        data = usage.read_pause(self.cfg.workdir)
+        notified = data.setdefault("notified_refs", [])
+        for ref in self._tagged_refs():
+            name = f"{ref[0]}/{ref[1]}#{ref[2]}"
+            if name in notified:
+                continue
+            try:
+                gh.edit_labels(*ref, ["bishop:paused"], [])
+                gh.comment(
+                    *ref,
+                    f"**bishop paused:** {gate.reason}.\n\nbishop does not start or continue work on this "
+                    "issue until somebody approves (`bishop approve` or bishop-monitor) or the usage "
+                    f"window resets{self._reset_suffix(gate)}. Work that started keeps its progress and "
+                    "resumes from where it stopped.",
+                )
+                notified.append(name)
+                usage.write_pause(self.cfg.workdir, data)
+            except Exception as exc:
+                self._log_plain(f"[{ref[1]}#{ref[2]}] pause label or comment failed: {exc}")
+
+    def _mark_resumed_items(self, gate: usage.Gate) -> None:
+        data = usage.read_pause(self.cfg.workdir)
+        for name in list(data.get("notified_refs", [])):
+            try:
+                owner_repo, number = name.rsplit("#", 1)
+                owner, repo = owner_repo.split("/", 1)
+                gh.edit_labels(owner, repo, int(number), [], ["bishop:paused"])
+                gh.comment(owner, repo, int(number), f"**bishop resumed:** {gate.reason}.")
+            except Exception as exc:
+                self._log_plain(f"[{name}] resume label or comment failed: {exc}")
+        data["notified_refs"] = []
+        usage.write_pause(self.cfg.workdir, data)
+
     def watch(
         self, interval: int, once: bool, complexity: str | None = None, reset_circuit: bool = False,
     ) -> bool:
@@ -387,6 +535,22 @@ class Factory:
         circuit = Circuit(self.cfg.max_consecutive_failures)
         try:
             while True:
+                limits = self.cfg.limits
+                snap = usage.load_snapshot(self.cfg.workdir)
+                if snap is None or usage.age_minutes(snap, self.now()) >= limits.usage_probe_minutes:
+                    fresh = usage.probe(self.cfg.agent.claude_bin, self.cfg.workdir)
+                    if fresh:
+                        usage.save_snapshot(self.cfg.workdir, fresh)
+                gate = self.usage_gate()
+                if gate.status == "paused":
+                    self._log_plain(f"paused: {gate.reason}")
+                    self._mark_paused_items(gate)
+                    if once:
+                        return True
+                    time.sleep(interval)
+                    continue
+                if usage.read_pause(self.cfg.workdir).get("notified_refs"):
+                    self._mark_resumed_items(gate)
                 if self.daily_budget_used():
                     self._log_plain("daily budget used; no new runs until tomorrow")
                     self.notify_factory(
@@ -398,17 +562,7 @@ class Factory:
                         return True
                     time.sleep(interval)
                     continue
-                refs: list[tuple[str, str, int]] = []
-                for project in self.cfg.projects:
-                    for repo in project.repos:
-                        for label in (self.cfg.trigger_label, "bishop:spec-review", "bishop:in-progress"):
-                            try:
-                                for number, _title in gh.list_labeled(project.owner, repo, label):
-                                    ref = (project.owner, repo, number)
-                                    if ref not in refs:
-                                        refs.append(ref)
-                            except Exception as exc:
-                                self._log_plain(f"[{repo}] list failed: {exc}")
+                refs = self._tagged_refs()
                 if refs:
                     refs, wake = self._split_limit_waits(refs)
                     if not refs and wake:

@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from bishop import agent, cli, gh, graph, ledger, pipeline, state
+from bishop import agent, cli, gh, graph, ledger, pipeline, state, usage
 from bishop.config import Limits, Notify
 from bishop.graph import Edge, Graph, Node, Stop
 from bishop.pipeline import Circuit, Ctx, Factory
@@ -19,6 +19,8 @@ def make_factory(workdir, **over):
         max_consecutive_failures=over.get("failures", 3),
         limits=Limits(), notify=Notify(), projects=[SimpleNamespace(owner="o", repos=["r"])],
     )
+    cfg.agent = SimpleNamespace(claude_bin="claude")
+    usage.save_snapshot(cfg.workdir, usage.Snapshot(datetime.now().astimezone().isoformat(), []))
     return Factory(cfg, log=lambda msg: None)
 
 
@@ -66,6 +68,27 @@ class CallTests(unittest.TestCase):
             fake.assert_not_called()
             self.assertEqual(raised.exception.stage, "waiting")
             self.assertIn("$1.00", raised.exception.reason)
+
+    def test_manual_pause_waits_without_a_call(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = make_factory(d)
+            usage.pause(Path(d), datetime.now().astimezone())
+            with mock.patch.object(agent, "call") as fake:
+                with self.assertRaises(Stop) as raised:
+                    self.call(f, self.ctx(d))
+            fake.assert_not_called()
+            self.assertEqual(raised.exception.stage, "waiting")
+            self.assertEqual(raised.exception.reason, "paused: paused by the user")
+
+    def test_stop_flag_stops_before_a_call(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = make_factory(d)
+            (Path(d) / "stop-requested").write_text("x")
+            with mock.patch.object(agent, "call") as fake:
+                with self.assertRaises(Stop) as raised:
+                    self.call(f, self.ctx(d))
+            fake.assert_not_called()
+            self.assertEqual((raised.exception.stage, raised.exception.reason), ("needs_human", "stopped by the user"))
 
     def test_call_appends_ledger(self):
         with tempfile.TemporaryDirectory() as d:
