@@ -2,8 +2,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bship import prompts, state
-from bship.gh import checks_summary
+from bishop import prompts, state
+from bishop.gh import checks_summary
 
 
 def c(bucket):
@@ -75,7 +75,7 @@ class StateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             rd = state.run_dir(Path(d), "o", "r", 5)
             self.assertIsNone(state.load(rd))
-            st = state.RunState("o", "r", 5, branch="bship/5-x", pr=9, cost_usd=1.5)
+            st = state.RunState("o", "r", 5, branch="bishop/5-x", pr=9, cost_usd=1.5)
             st.advance("specified")
             state.save(st, rd)
             self.assertEqual(state.load(rd), st)

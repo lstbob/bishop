@@ -1,6 +1,6 @@
 import unittest
 
-from bship.speclint import (
+from bishop.speclint import (
     lint_features, lint_requirements, lint_spec, match_pattern, parse_gherkin,
     render_traceability, traceability,
 )
