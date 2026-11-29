@@ -8,6 +8,7 @@ bishop-monitor is a local dashboard for the bishop software factory. Its code is
 - All runs, grouped as Working, Needs human, Failed, Waiting, and Done.
 - The processes of the watcher and the last 150 log lines.
 - Open issues with bishop labels, open pull requests, and GitHub Actions runs for each repository.
+- All open pull requests of the bishop repositories in one table, with the check status.
 
 ## Safety
 
