@@ -42,6 +42,7 @@ th { color: var(--muted); font-weight: 600; white-space: nowrap; }
 .muted { color: var(--muted); }
 .count { color: var(--muted); font-weight: 400; margin-left: 0.4rem; }
 .banner { margin: 0.75rem 0; padding: 0.6rem 1rem; border-radius: 6px; background: var(--bad); color: #fff; }
+.banner.info { background: var(--surface); color: var(--text); border: 1px solid var(--border); white-space: pre-wrap; }
 .error-text { color: var(--bad); }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
   padding: 0.5rem 1rem 1rem; margin-bottom: 1rem; }

@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { GithubData, LocalData, LogData } from './models';
+import { ControlResult, GithubData, LocalData, LogData } from './models';
 
 @Injectable({ providedIn: 'root' })
 export class LocalService {
@@ -8,6 +8,42 @@ export class LocalService {
   readonly data = signal<LocalData | null>(null);
   readonly log = signal<string[]>([]);
   readonly error = signal<string | null>(null);
+  readonly notice = signal<string | null>(null);
+  readonly busy = signal(false);
+
+  stopRun(ref: string): void {
+    this.control('/api/runs/stop', { ref });
+  }
+
+  pause(): void {
+    this.control('/api/pause', {});
+  }
+
+  approve(): void {
+    this.control('/api/approve', {});
+  }
+
+  private control(url: string, body: object): void {
+    this.busy.set(true);
+    this.notice.set(null);
+    this.http
+      .post<ControlResult>(url, body, {
+        headers: { 'X-Bishop-Monitor': '1', 'Content-Type': 'application/json' },
+      })
+      .subscribe({
+        next: (r) => {
+          this.busy.set(false);
+          this.error.set(null);
+          this.notice.set(r.output || 'Done.');
+          this.refresh();
+        },
+        error: (e) => {
+          this.busy.set(false);
+          this.error.set(`Control failed: ${e.error?.output || e.error?.error || e.message}`);
+          this.refresh();
+        },
+      });
+  }
 
   refresh(): void {
     this.http.get<LocalData>('/api/local').subscribe({
