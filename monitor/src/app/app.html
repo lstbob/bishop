@@ -36,6 +36,7 @@
   <section>
     <h2>GitHub</h2>
     @if (github.data(); as g) {
+      <app-open-prs [data]="g" />
       <app-github-panel [data]="g" />
     } @else {
       <p class="muted">Loading...</p>

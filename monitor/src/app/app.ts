@@ -1,6 +1,7 @@
 import { Component, OnDestroy, OnInit, computed, inject } from '@angular/core';
 import { GithubService, LocalService } from './data.service';
 import { GithubPanel } from './github-panel';
+import { OpenPrs } from './open-prs';
 import { LogView } from './log-view';
 import { ProcessList } from './process-list';
 import { RunsTable } from './runs-table';
@@ -8,7 +9,7 @@ import { WatcherBar } from './watcher-bar';
 
 @Component({
   selector: 'app-root',
-  imports: [WatcherBar, RunsTable, ProcessList, GithubPanel, LogView],
+  imports: [WatcherBar, RunsTable, ProcessList, GithubPanel, LogView, OpenPrs],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
