@@ -81,6 +81,7 @@ BISHOP_LABELS = {
     "bishop:spec-review": ("c5def5", "bishop waits for a human to approve the specification"),
     "bishop:spec-approved": ("0e8a16", "A human approved the bishop specification"),
     "bishop:paused": ("fef2c0", "bishop is paused at high Claude usage or by a person"),
+    "bishop:approve": ("0e8a16", "Add this label to let a paused bishop continue"),
 }
 
 

@@ -17,6 +17,7 @@ from bishop.state import RunState
 LABELS = gh.BISHOP_LABELS
 STOPPED_BY_USER = "stopped by the user"
 PAUSED_PREFIX = "paused: "
+APPROVE_LABEL = "bishop:approve"
 
 __all__ = ["Stop", "Ctx", "Factory", "LABELS"]
 
@@ -277,7 +278,7 @@ class Factory:
                 gh.comment(
                     st.owner, st.repo, st.number,
                     f"**bishop paused:** {reason}.\n\nThe run keeps its progress. It resumes from the "
-                    f"`{st.node}` step after an approval (`bishop approve`) or after the usage window resets.",
+                    f"`{st.node}` step after an approval or after the usage window resets. To approve, add the label `bishop:approve` to this issue or run `bishop approve`.",
                 )
                 data = usage.read_pause(self.cfg.workdir)
                 ref = f"{st.owner}/{st.repo}#{st.number}"
@@ -392,7 +393,8 @@ class Factory:
             self._log_plain(f"paused: {gate.reason}")
             self.notify_factory(
                 "usage_pause", title, gate.reason,
-                "To continue, run `bishop approve` or use the Approve button in bishop-monitor. "
+                "To continue, add the label `bishop:approve` to any issue in a bishop repo, run `bishop approve`, "
+                "or use the Approve button in bishop-monitor. "
                 f"Otherwise bishop resumes by itself after the usage window resets{self._reset_suffix(gate)}.",
             )
 
@@ -489,6 +491,29 @@ class Factory:
                         self._log_plain(f"[{repo}] list failed: {exc}")
         return refs
 
+    def _approve_by_label(self) -> bool:
+        found: list[tuple[str, str, int]] = []
+        for project in self.cfg.projects:
+            for repo in project.repos:
+                try:
+                    for number, _title in gh.list_labeled(project.owner, repo, APPROVE_LABEL):
+                        found.append((project.owner, repo, number))
+                except Exception as exc:
+                    self._log_plain(f"[{repo}] list failed: {exc}")
+        if not found:
+            return False
+        until = usage.approve(self.cfg.workdir, self.now())
+        self._log_plain(f"approved by the label {APPROVE_LABEL} until {until:%H:%M}")
+        for ref in found:
+            try:
+                gh.edit_labels(*ref, [], [APPROVE_LABEL])
+                gh.comment(
+                    *ref, f"**bishop approved:** bishop continues until {until:%H:%M}, when the usage window resets.",
+                )
+            except Exception as exc:
+                self._log_plain(f"[{ref[1]}#{ref[2]}] approve label or comment failed: {exc}")
+        return True
+
     def _mark_paused_items(self, gate: usage.Gate) -> None:
         data = usage.read_pause(self.cfg.workdir)
         notified = data.setdefault("notified_refs", [])
@@ -501,7 +526,8 @@ class Factory:
                 gh.comment(
                     *ref,
                     f"**bishop paused:** {gate.reason}.\n\nbishop does not start or continue work on this "
-                    "issue until somebody approves (`bishop approve` or bishop-monitor) or the usage "
+                    "issue until somebody approves (add the label `bishop:approve` to this issue, run "
+                    "`bishop approve`, or use bishop-monitor) or the usage "
                     f"window resets{self._reset_suffix(gate)}. Work that started keeps its progress and "
                     "resumes from where it stopped.",
                 )
@@ -542,6 +568,8 @@ class Factory:
                     if fresh:
                         usage.save_snapshot(self.cfg.workdir, fresh)
                 gate = self.usage_gate()
+                if gate.status == "paused" and self._approve_by_label():
+                    gate = self.usage_gate()
                 if gate.status == "paused":
                     self._log_plain(f"paused: {gate.reason}")
                     self._mark_paused_items(gate)
