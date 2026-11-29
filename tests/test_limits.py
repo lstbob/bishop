@@ -171,7 +171,7 @@ class CircuitTests(unittest.TestCase):
             with mock.patch.object(f, "run_issue") as run:
                 got = f.run_many([("o", "r", 1)], should_start=lambda: False)
             run.assert_not_called()
-            self.assertEqual(got, [None])
+            self.assertEqual([r.stage for r in got], ["not_started"])
 
     def test_daily_budget_blocks_batch(self):
         with tempfile.TemporaryDirectory() as d:
