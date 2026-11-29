@@ -30,6 +30,7 @@ Unit tests to add:
 - Write the step definitions for each `@api` and `@ui` scenario. Reuse existing steps.
 - Follow the project's test conventions in the context and in the project instructions (`{{run_dir}}/CLAUDE.md` if it exists).
 - For a behaviour change, the new tests must fail now because the behaviour does not exist yet. A compile error because a type or member does not exist yet is an acceptable failure.
+- Write each test for the correct behaviour that the specification requires. If the current code fails it, keep the test as it is. Do not tag the scenario `@known-defect`, skip it, or loosen its assertion; the implement stage fixes the code.
 - Do not add comments that narrate the change. Do not commit, push, or call `gh`.
 
 ## Output

@@ -85,6 +85,15 @@ The table shows the required steps for each test strategy.
 
 A script, not the model, rejects docs_or_config when a planned file is code.
 
+## Failing tests
+
+A failing test means that the product code is wrong. Every agent gets this rule in its preamble and in its prompt:
+
+- Fix the product code. Never weaken, skip, delete, or tag (`@known-defect`) a test so that broken code passes.
+- If a test itself is wrong, report it in `test_issues` with the reason.
+- After the tests step, bishop reverts every test change from the implement and fix agents.
+- The reviewer reports a weakened or tagged test as a `blocker`.
+
 ## Models by complexity
 
 The spec stage uses `sonnet`. If the spec stage rates the issue `complex`, `opus` specifies the issue again. Use the tier table to set the model for each stage.
