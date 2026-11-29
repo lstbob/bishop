@@ -1,4 +1,5 @@
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -80,6 +81,22 @@ class DetectTest(unittest.TestCase):
         self.assertIn('repos = ["api", "ui"]', text)
         self.assertIn("# [project.e2e]", text)
         self.assertIn("[project.spec]", text)
+
+    def test_dotnet_gate_stops_without_solution(self):
+        with tempfile.TemporaryDirectory() as d:
+            gate = {g.name: g for g in preset_gates(make(Path(d), "A.csproj"))}["build"]
+            cmd = gate.run[0].replace("dotnet build", "echo dotnet build")
+            res = subprocess.run(["bash", "-c", cmd], cwd=d, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("no .sln or .slnx file", res.stderr)
+
+    def test_dotnet_gate_finds_solution_one_level_down(self):
+        with tempfile.TemporaryDirectory() as d:
+            gate = {g.name: g for g in preset_gates(make(Path(d), "src/App.sln"))}["build"]
+            cmd = gate.run[0].replace("dotnet build", "echo dotnet build")
+            res = subprocess.run(["bash", "-c", cmd], cwd=d, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0)
+            self.assertIn("src/App.sln", res.stdout)
 
 
 if __name__ == "__main__":
