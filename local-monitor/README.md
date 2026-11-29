@@ -1,6 +1,6 @@
 # bishop-monitor
 
-bishop-monitor is a local dashboard for the bishop software factory.
+bishop-monitor is a local dashboard for the bishop software factory. Its code is in the folder `local-monitor/` of the bishop repository.
 
 ## What it shows
 
@@ -34,15 +34,23 @@ Safety rules:
 
 ## Requirements
 
-- Node 20
-- The GitHub CLI (`gh`), logged in
+- Node 20 and npm
 - Python 3.11 or later
+- The GitHub CLI (`gh`), logged in (`gh auth status` shows your account)
+- A bishop config at `~/.config/bishop/config.toml`. The server reads the bishop work folder (`[factory] workdir`, default `~/.bishop`), the project repos, and the usage limits from it. Without the config, the GitHub section and the controls do not work.
 
-## Start
+## Run it locally
 
-1. Run `npm install`.
-2. Run `npm start`.
-3. Open http://127.0.0.1:4310.
+1. Get the code: `git clone https://github.com/lstbob/bishop.git`, or use your existing checkout.
+2. Go to the app folder: `cd bishop/local-monitor`.
+3. Install the packages: `npm install`.
+4. Build the app and start the server: `npm start`.
+5. Open http://127.0.0.1:4310 in a browser on the same machine.
+6. Make sure that the page shows the "Local" and "GitHub" sections. The first GitHub data can take a few seconds.
+
+To stop the server, press Ctrl+C in its terminal.
+
+If port 4310 is in use (for example, by the service below), start the server on another port: `BISHOP_MONITOR_PORT=4320 npm start`.
 
 ## Run as a service
 

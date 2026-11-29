@@ -139,7 +139,7 @@ The repository is also a Claude Code plugin with the skill `/bishop`. Load it wi
 
 Copy `contrib/bishop-watch.service` to `~/.config/systemd/user/`. Then run `systemctl --user enable --now bishop-watch`.
 
-To run the dashboard as a service too, copy `contrib/bishop-monitor.service` to `~/.config/systemd/user/`. Then run `systemctl --user enable --now bishop-monitor`. See `bishop-monitor/README.md`.
+To run the dashboard as a service too, copy `contrib/bishop-monitor.service` to `~/.config/systemd/user/`. Then run `systemctl --user enable --now bishop-monitor`. See `local-monitor/README.md`.
 
 ## Any project
 
