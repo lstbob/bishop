@@ -7,7 +7,10 @@ from pathlib import Path
 
 from bishop.config import Gate
 
-SLN = "sln=$(ls *.sln *.slnx 2>/dev/null | head -1); "
+SLN = (
+    "sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); "
+    '[ -n "$sln" ] || { echo "bishop: no .sln or .slnx file at the repo root or one level down" >&2; exit 2; }; '
+)
 DOTNET_AUDIT = (
     'dotnet list "$sln" package --vulnerable --include-transitive 2>&1 | tee /dev/stderr'
     ' | grep -qE "\\b(High|Critical)\\b" && exit 1 || exit 0'

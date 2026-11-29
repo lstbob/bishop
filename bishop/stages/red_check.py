@@ -24,6 +24,14 @@ def _retry(st, message: str) -> str:
     return "not_red"
 
 
+def _first_error(tail: str) -> str:
+    for line in tail.splitlines():
+        if "error" in line.lower():
+            return line.strip()[:200]
+    lines = [ln.strip() for ln in tail.splitlines() if ln.strip()]
+    return lines[-1][:200] if lines else "no output"
+
+
 def run(f, ctx) -> str:
     st = ctx.st
     strategy = st.plan.get("test_strategy", "behaviour_change")
@@ -60,4 +68,5 @@ def run(f, ctx) -> str:
         return "ok"
     if st.red_retries < 1:
         return _retry(st, "The tests must keep passing for a refactor. Output tail:\n```\n" + last["tail"] + "\n```")
-    raise Stop("needs_human", "the tests fail on the unchanged code")
+    _record(st, "fail", last["tail"], seconds)
+    raise Stop("needs_human", "the tests fail on the unchanged code: " + _first_error(last["tail"]))
