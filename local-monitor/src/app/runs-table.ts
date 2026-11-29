@@ -4,6 +4,7 @@ import { LocalService } from './data.service';
 import { RunView } from './models';
 
 const STOPPABLE = new Set(['Working', 'Waiting']);
+const RESUMABLE = new Set(['Needs human', 'Failed']);
 const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
 
 @Component({
@@ -35,6 +36,9 @@ const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
                   @if (stoppable(r)) {
                     <button type="button" [disabled]="svc.busy()" [attr.aria-label]="'Stop ' + r.ref" (click)="stop(r)">Stop</button>
                   }
+                  @if (resumable(r)) {
+                    <button type="button" [disabled]="svc.busy()" [attr.aria-label]="'Resume ' + r.ref" (click)="resume(r)">Resume</button>
+                  }
                 </td>
               </tr>
             }
@@ -64,7 +68,15 @@ export class RunsTable {
     return STOPPABLE.has(r.group);
   }
 
+  resumable(r: RunView): boolean {
+    return RESUMABLE.has(r.group);
+  }
+
   stop(r: RunView): void {
     if (confirm(`Stop ${r.ref}? The run keeps its progress and can be retried.`)) this.svc.stopRun(r.ref);
+  }
+
+  resume(r: RunView): void {
+    if (confirm(`Resume ${r.ref}? bishop continues it from the last step.`)) this.svc.resumeRun(r.ref);
   }
 }

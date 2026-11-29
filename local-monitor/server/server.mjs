@@ -94,10 +94,10 @@ async function post(pathname, req, res) {
   if (READONLY) return sendJson(res, 403, { error: 'read-only mode' });
   const denied = checkPost(req.headers, PORT);
   if (denied) return sendJson(res, 403, { error: denied });
-  const routes = { '/api/runs/stop': null, '/api/pause': ['pause'], '/api/approve': ['approve'] };
+  const routes = { '/api/runs/stop': null, '/api/runs/resume': null, '/api/pause': ['pause'], '/api/approve': ['approve'] };
   if (!(pathname in routes)) return sendJson(res, 404, { error: 'not found' });
   let args = routes[pathname];
-  if (pathname === '/api/runs/stop') {
+  if (pathname === '/api/runs/stop' || pathname === '/api/runs/resume') {
     let body;
     try {
       body = JSON.parse(await readBody(req));
@@ -106,7 +106,7 @@ async function post(pathname, req, res) {
       return sendJson(res, 400, { error: 'invalid JSON' });
     }
     if (!isValidRef(body?.ref)) return sendJson(res, 400, { error: 'invalid ref' });
-    args = ['stop', body.ref];
+    args = [pathname === '/api/runs/stop' ? 'stop' : 'resume', body.ref];
   }
   const result = await runBishop(args);
   return sendJson(res, result.ok ? 200 : 500, { ok: result.ok, output: result.output });
