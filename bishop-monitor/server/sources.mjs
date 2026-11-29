@@ -1,0 +1,219 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { readFile, readdir, access } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { mapRun, sortRuns } from './mapRun.mjs';
+
+const run = promisify(execFile);
+const TOML_PY = "import tomllib,json,sys; print(json.dumps(tomllib.load(open(sys.argv[1],'rb'))))";
+const GH_TTL_MS = 60_000;
+const GH_CONCURRENCY = 4;
+
+const expand = (p) => (p === '~' || p.startsWith('~/') ? path.join(homedir(), p.slice(1)) : p);
+
+async function parseToml(file) {
+  const { stdout } = await run('python3', ['-c', TOML_PY, expand(file)], { timeout: 10_000 });
+  return JSON.parse(stdout);
+}
+
+export async function readConfig() {
+  const main = await parseToml('~/.config/bishop/config.toml');
+  const projects = [];
+  for (const inc of main.include ?? []) {
+    try {
+      const doc = await parseToml(inc);
+      projects.push(...(doc.project ?? []));
+    } catch {
+      continue;
+    }
+  }
+  const repos = new Set();
+  for (const p of projects) for (const r of p.repos ?? []) repos.add(r.includes('/') ? r : `${p.owner}/${r}`);
+  const notifyRepo = main.notify?.github_repo;
+  if (notifyRepo) repos.add(notifyRepo);
+  return {
+    workdir: expand(main.factory?.workdir ?? '~/.bishop'),
+    triggerLabel: main.factory?.trigger_label ?? 'bishop',
+    repos: [...repos],
+  };
+}
+
+export async function readRuns(workdir) {
+  const dir = path.join(workdir, 'runs');
+  let entries = [];
+  try {
+    entries = await readdir(dir);
+  } catch {
+    return [];
+  }
+  const runs = [];
+  for (const e of entries) {
+    try {
+      const state = JSON.parse(await readFile(path.join(dir, e, 'state.json'), 'utf8'));
+      runs.push(mapRun(state));
+    } catch {
+      continue;
+    }
+  }
+  return sortRuns(runs);
+}
+
+export async function circuitOpen(workdir) {
+  try {
+    await access(path.join(workdir, 'circuit-open'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function readLedger(workdir) {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  let total = 0;
+  try {
+    const text = await readFile(path.join(workdir, 'ledger.jsonl'), 'utf8');
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue;
+      try {
+        const row = JSON.parse(line);
+        if (String(row.at).startsWith(today)) total += Number(row.cost_usd) || 0;
+      } catch {
+        continue;
+      }
+    }
+  } catch {
+    return 0;
+  }
+  return total;
+}
+
+export async function readWatcher() {
+  const props = {};
+  try {
+    const { stdout } = await run('systemctl', [
+      '--user', 'show', 'bishop-watch', '-p', 'ActiveState,SubState,MainPID,ActiveEnterTimestamp',
+    ]);
+    for (const line of stdout.split('\n')) {
+      const i = line.indexOf('=');
+      if (i > 0) props[line.slice(0, i)] = line.slice(i + 1);
+    }
+  } catch {
+    return { activeState: 'unknown', subState: 'unknown', mainPid: null, since: null };
+  }
+  return {
+    activeState: props.ActiveState ?? 'unknown',
+    subState: props.SubState ?? 'unknown',
+    mainPid: Number(props.MainPID) || null,
+    since: props.ActiveEnterTimestamp || null,
+  };
+}
+
+export async function readProcesses() {
+  const uid = process.getuid();
+  const file = `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service/app.slice/bishop-watch.service/cgroup.procs`;
+  let pids = [];
+  try {
+    pids = (await readFile(file, 'utf8')).split('\n').map((s) => s.trim()).filter((s) => /^\d+$/.test(s));
+  } catch {
+    return [];
+  }
+  if (!pids.length) return [];
+  let stdout = '';
+  try {
+    ({ stdout } = await run('ps', ['-o', 'pid=,etimes=,args=', '-p', pids.join(',')]));
+  } catch (err) {
+    stdout = err.stdout ?? '';
+  }
+  return stdout
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const m = l.match(/^(\d+)\s+(\d+)\s+(.*)$/);
+      return m ? { pid: Number(m[1]), elapsedSec: Number(m[2]), args: m[3].slice(0, 300) } : null;
+    })
+    .filter(Boolean);
+}
+
+export async function readLog() {
+  try {
+    const { stdout } = await run(
+      'journalctl',
+      ['--user', '-u', 'bishop-watch', '-n', '150', '-o', 'short-iso', '--no-pager'],
+      { maxBuffer: 4 * 1024 * 1024 },
+    );
+    return stdout.split('\n').filter(Boolean);
+  } catch (err) {
+    return [`journalctl failed: ${err.message}`];
+  }
+}
+
+const reduceChecks = (rollup) => {
+  if (!Array.isArray(rollup) || !rollup.length) return 'none';
+  const bad = new Set(['FAILURE', 'CANCELLED', 'TIMED_OUT']);
+  if (rollup.some((c) => bad.has(c.conclusion) || bad.has(c.state))) return 'failure';
+  if (rollup.some((c) => (c.status && c.status !== 'COMPLETED') || c.state === 'PENDING')) return 'pending';
+  return 'success';
+};
+
+async function gh(args) {
+  const { stdout } = await run('gh', args, { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 });
+  return JSON.parse(stdout);
+}
+
+async function readRepo(repo, triggerLabel) {
+  try {
+    const [issues, prs, runs] = await Promise.all([
+      gh(['issue', 'list', '-R', repo, '--state', 'open', '--limit', '100', '--json', 'number,title,labels,url,updatedAt']),
+      gh(['pr', 'list', '-R', repo, '--state', 'open', '--limit', '50', '--json', 'number,title,headRefName,baseRefName,url,isDraft,updatedAt,statusCheckRollup']),
+      gh(['run', 'list', '-R', repo, '--limit', '20', '--json', 'databaseId,name,status,conclusion,headBranch,event,createdAt,url']),
+    ]);
+    const active = new Set(['in_progress', 'queued', 'waiting']);
+    const keptRuns = [];
+    let completed = 0;
+    for (const r of runs) {
+      if (active.has(r.status)) keptRuns.push(r);
+      else if (r.status === 'completed' && completed < 5) {
+        completed += 1;
+        keptRuns.push(r);
+      }
+    }
+    return {
+      repo,
+      issues: issues
+        .filter((i) => (i.labels ?? []).some((l) => l.name === triggerLabel || l.name.startsWith('bishop:')))
+        .map((i) => ({ ...i, labels: i.labels.map((l) => l.name) })),
+      prs: prs.map(({ statusCheckRollup, ...p }) => ({ ...p, checks: reduceChecks(statusCheckRollup) })),
+      runs: keptRuns,
+    };
+  } catch (err) {
+    return { repo, issues: [], prs: [], runs: [], error: String(err.stderr || err.message).slice(0, 300) };
+  }
+}
+
+let ghCache = null;
+
+export async function readGithub(config) {
+  const now = Date.now();
+  if (ghCache && ghCache.expires > now) return ghCache.value;
+  const queue = [...config.repos];
+  const results = [];
+  const worker = async () => {
+    while (queue.length) {
+      const repo = queue.shift();
+      results.push(await readRepo(repo, config.triggerLabel));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(GH_CONCURRENCY, queue.length) }, worker));
+  results.sort((a, b) => a.repo.localeCompare(b.repo));
+  const value = {
+    generatedAt: new Date(now).toISOString(),
+    cachedUntil: new Date(now + GH_TTL_MS).toISOString(),
+    repos: results,
+  };
+  ghCache = { value, expires: now + GH_TTL_MS };
+  return value;
+}

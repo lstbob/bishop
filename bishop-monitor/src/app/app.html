@@ -1,0 +1,33 @@
+<header class="top">
+  <h1>bishop-monitor</h1>
+  <button type="button" (click)="refreshAll()">Refresh</button>
+</header>
+
+@for (e of errors(); track e) {
+  <div class="banner" role="alert">{{ e }}</div>
+}
+
+<main>
+  <section>
+    <h2>Local</h2>
+    @if (local.data(); as d) {
+      <app-watcher-bar [watcher]="d.watcher" [circuitOpen]="d.circuitOpen" [costToday]="d.costToday" />
+      <h3>Runs</h3>
+      <app-runs-table [runs]="d.runs" />
+      <h3>Processes</h3>
+      <app-process-list [processes]="d.processes" />
+    } @else {
+      <p class="muted">Loading...</p>
+    }
+    <app-log-view [lines]="local.log()" />
+  </section>
+
+  <section>
+    <h2>GitHub</h2>
+    @if (github.data(); as g) {
+      <app-github-panel [data]="g" />
+    } @else {
+      <p class="muted">Loading...</p>
+    }
+  </section>
+</main>
