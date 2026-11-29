@@ -25,6 +25,7 @@ Title: {{issue_title}}
 2. Decide `go` or `needs_human`. Decide `needs_human` only if the issue is an epic, is larger than one pull request, needs a product decision that the issue and the documents do not answer, or is already done.
 3. Rate the complexity. `simple`: one or two files, a clear local change, low risk. `medium`: several files in one area, or new tests with fakes. `complex`: a change to an aggregate, a state machine, security, tenancy, concurrency, or a cross-cutting design. When in doubt, choose the higher rating.
 4. Choose the test strategy: `behaviour_change`, `refactor` or `docs_or_config`, and list the unit tests to add in `tests_to_add`.
+   If the issue only adds or changes tests and does not change the product code, choose `refactor`: the new tests must pass on the unchanged code.
 5. Write the requirements in EARS syntax. Give each one an id `REQ-1`, `REQ-2`, and so on. Use exactly one of these patterns per requirement:
    - Ubiquitous: `The <system> shall <response>.`
    - Event-driven: `When <trigger>, the <system> shall <response>.`
