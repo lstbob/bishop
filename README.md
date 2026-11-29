@@ -1,10 +1,10 @@
-# bship
+# bishop
 
-bship is a software factory for any repository. It takes a GitHub issue and makes a pull request (PR) that is specified, tested first, implemented, verified by gates, and reviewed by artificial intelligence (AI). A human merges the PR.
+bishop is a software factory for any repository. It takes a GitHub issue and makes a pull request (PR) that is specified, tested first, implemented, verified by gates, and reviewed by artificial intelligence (AI). A human merges the PR.
 
 ## How it works
 
-bship runs a graph of nodes. Script nodes are deterministic. Model nodes are headless Claude Code calls with structured output. A human node can pause the run.
+bishop runs a graph of nodes. Script nodes are deterministic. Model nodes are headless Claude Code calls with structured output. A human node can pause the run.
 
 ```mermaid
 flowchart TD
@@ -20,7 +20,9 @@ flowchart TD
     red_check --> converge([converge])
     converge --> review([review])
     review -->|findings| converge
-    review --> pr[pr] --> ci[ci]
+    review --> security_review([security_review])
+    security_review -->|findings| converge
+    security_review --> pr[pr] --> ci[ci]
     ci -->|failed| ci_fix([ci_fix]) --> ci
     ci --> finish[finish] --> END
 ```
@@ -30,22 +32,23 @@ Square nodes are scripts. Round nodes call a model. The hexagon is the optional 
 | Node | Kind | What it does |
 | --- | --- | --- |
 | triage | script | Skips closed, blocked, duplicate and too-large issues before any model call. |
-| workspace | script | Makes its own clone and a git worktree under `~/.bship`. Adds the context repos and the e2e repo. |
+| workspace | script | Makes its own clone and a git worktree under `~/.bishop`. Picks the branch name and the base branch from the git flow. Adds the context repos and the separate e2e repo, if any. |
 | context | script | Checks that the paths and symbols in the issue exist. Lists the test layout and the files. |
 | spec | model | Writes EARS requirements, Gherkin scenarios, the plan, the test strategy and the complexity. Opus specifies again when the issue is complex. |
 | spec_lint | script | Checks the EARS syntax, the Gherkin structure (Given, When, Then) and the traceability. A bug must be a behaviour change. Sends errors back to the spec node. |
-| spec_gate | human | Optional. Waits for the label `bship:spec-approved`, or a `/bship revise` comment. |
+| spec_gate | human | Optional. Waits for the label `bishop:spec-approved`, or a `/bishop revise` comment. |
 | tests_first | model | Writes the failing unit tests and the e2e step definitions. A script reverts any change outside the tests. |
 | red_check | script | Runs the unit gate. For a behaviour change, the new tests must fail before the implementation. |
 | converge | model + script | A bounded loop. Each pass has a fresh context and reads `progress.md`. Scripts run the tamper guard, autoformat, the secret and size checks, and all gates. The loop ends only when every gate passes. |
 | review | model + script | An independent reviewer reads the spec, the traceability and every diff. A script drops findings about files outside the diff. |
+| security_review | model + script | An independent security reviewer reads every diff. Blocker and major findings always go back to converge. A script drops findings about files outside the diff. |
 | pr | script | Opens one PR per changed repo, with the requirements, the traceability and the gates. |
 | ci / ci_fix | script / model | Waits for continuous integration (CI). Runs two converge passes on a failure. |
-| finish | script | Marks the PRs ready and sets `bship:ready`. |
+| finish | script | Marks the PRs ready and sets `bishop:ready`. |
 
 ## Verify left
 
-bship checks as early as possible. The spec is linted before tests exist. The tests are proven red before code exists. Every gate runs before a reviewer sees the change, and the PR opens only after the review.
+bishop checks as early as possible. The spec is linted before tests exist. The tests are proven red before code exists. Every gate runs before a reviewer sees the change, and the PR opens only after the review.
 
 The end-to-end (e2e) tests run at two levels. The first level is the application programming interface (API). The second level is the user interface (UI).
 
@@ -58,6 +61,7 @@ The end-to-end (e2e) tests run at two levels. The first level is the application
 | integration | When the repo has integration tests. |
 | e2e-api | When the spec has `@api` scenarios or the issue changes an endpoint. |
 | e2e-ui | When the spec says the issue changes the UI. |
+| deps | When the diff changes a dependency manifest. Fails on a high or critical vulnerability. |
 
 ## Spec-driven development
 
@@ -85,11 +89,11 @@ A script, not the model, rejects docs_or_config when a planned file is code.
 
 The spec stage uses `sonnet`. If the spec stage rates the issue `complex`, `opus` specifies the issue again. Use the tier table to set the model for each stage.
 
-| Complexity | implement | fix | review | tests |
-| --- | --- | --- | --- | --- |
-| simple | haiku | haiku | sonnet | haiku |
-| medium | sonnet | sonnet | opus | sonnet |
-| complex | opus | opus | opus | opus |
+| Complexity | implement | fix | review | tests | security |
+| --- | --- | --- | --- | --- | --- |
+| simple | haiku | haiku | sonnet | haiku | sonnet |
+| medium | sonnet | sonnet | opus | sonnet | opus |
+| complex | opus | opus | opus | opus | opus |
 
 Change the tiers in `[models.tiers.*]`. Use `--complexity` to force a tier.
 
@@ -97,58 +101,75 @@ Change the tiers in `[models.tiers.*]`. Use `--complexity` to force a tier.
 
 1. Install `gh`, `git`, Python 3.11 or later, and Claude Code (`claude`).
 2. Sign in with `gh auth login` and `claude`.
-3. Clone the repository: `git clone https://github.com/lstbob/bship.git ~/dev/bship`
-4. Add a wrapper script to your PATH (the list of folders that the shell searches for commands). Create `~/.local/bin/bship` with this content:
+3. Clone the repository: `git clone https://github.com/lstbob/bishop.git ~/dev/bishop`
+4. Add a wrapper script to your PATH (the list of folders that the shell searches for commands). Create `~/.local/bin/bishop` with this content:
 
 ```bash
 #!/usr/bin/env bash
-exec env PYTHONPATH=$HOME/dev/bship python3 -m bship "$@"
+exec env PYTHONPATH=$HOME/dev/bishop python3 -m bishop "$@"
 ```
 
-5. Copy `bship.example.toml` to `~/.config/bship/config.toml`. Set `include` to your project files.
-6. Run `bship doctor`. Every line must show `ok`.
-7. Run `bship labels`. It creates the labels in each repository.
+5. Copy `bishop.example.toml` to `~/.config/bishop/config.toml`. Set `include` to your project files.
+6. Run `bishop doctor`. Every line must show `ok`.
+7. Run `bishop labels`. It creates the labels in each repository.
 
 ## Use it
 
 ```bash
-bship init owner/repo --write projects/myrepo.toml   # detect the stack and write a project file
-bship spec repo#12                 # write and lint the spec only
-bship run repo#12                  # run one issue
-bship run repo#12 --until gated    # stop after the gates
-bship run repo#12 --fresh          # start again
-bship queue repo#12                # add the "bship" label
-bship watch --interval 300         # process every labeled issue
-bship graph --project tsqr         # print the graph as Mermaid
-bship status
-bship propose-tests --apply        # open issues to add integration tests
+bishop init owner/repo --write projects/myrepo.toml   # detect the stack and write a project file
+bishop spec repo#12                 # write and lint the spec only
+bishop run repo#12                  # run one issue
+bishop run repo#12 --until gated    # stop after the gates
+bishop run repo#12 --fresh          # start again
+bishop run repo#12 --no-wait        # do not wait for a usage limit to reset
+bishop queue repo#12                # add the "bishop" label
+bishop watch --interval 300         # process every labeled issue
+bishop graph --project tsqr         # print the graph as Mermaid
+bishop status
+bishop cost                         # spent today and in total, from the ledger
+bishop notify-test                  # send one test notification
+bishop propose-tests --apply        # open issues to add integration tests
 ```
 
 ### In Claude Code
 
-The repository is also a Claude Code plugin with the skill `/bship`. Load it with `claude --plugin-dir ~/dev/bship`. Then type `/bship tsqr-communities#32`.
+The repository is also a Claude Code plugin with the skill `/bishop`. Load it with `claude --plugin-dir ~/dev/bishop`. Then type `/bishop tsqr-communities#32`.
 
 ### As a service
 
-Copy `contrib/bship-watch.service` to `~/.config/systemd/user/`. Then run `systemctl --user enable --now bship-watch`.
+Copy `contrib/bishop-watch.service` to `~/.config/systemd/user/`. Then run `systemctl --user enable --now bishop-watch`.
 
 ## Any project
 
-`bship init` detects .NET, Node, Python, Go, Rust, Maven and Gradle and writes preset gates. Set `gates = "auto"` to use the presets.
+`bishop init` detects .NET, Node, Python, Go, Rust, Maven and Gradle and writes preset gates. Set `gates = "auto"` to use the presets.
 
-The `[project.e2e]` table sets the e2e suite. `repo` sets the repository that holds the suite. An empty value means the suite is in the same repo. `up` starts the stack and prints lines `BSHIP_ENV KEY=VALUE`. `down` stops the stack. `api` and `ui` run the tagged tests.
+The `[project.e2e]` table sets the e2e suite. `repo` sets the repository that holds the suite. An empty value means the suite is in the same repo. Each repo can override any key in `[project.e2e.repos."<repo>"]`. Lists replace the default and `env` merges. Set `enabled = false` to turn e2e off for a repo. The text `{repo}` and `{sln_name}` (the solution name of the repo) work in `features_dir`, `hint` and the commands. `up` starts the stack and prints lines `BISHOP_ENV KEY=VALUE`. `down` stops the stack. `api` and `ui` run the tagged tests.
 
 ```toml
 [project.e2e]
 repo = ""                       # "" = the suite is in the same repo
 features_dir = "e2e/features"
-up = ["bash e2e/up.sh"]         # prints lines "BSHIP_ENV KEY=VALUE"
+up = ["bash e2e/up.sh"]         # prints lines "BISHOP_ENV KEY=VALUE"
 down = ["bash e2e/down.sh"]
 api = ["npx playwright test --grep @api"]
 ui = ["npx playwright test --grep @ui"]
 ```
 
-For tsqr, the suite is `lstbob/tsqr-e2e` with Reqnroll and Playwright. For a JavaScript project, `playwright-bdd` is a good fit.
+For tsqr, each repo owns its e2e suite. The .NET repos use Reqnroll, `tsqr-ui` uses `playwright-bdd`, and `tsqr-deploy` uses shell checks. The stack scripts are in `tsqr-deploy/e2e`.
+
+`test_support_globs` lists files such as solution and test project files. The tests-first guard keeps them, and the tamper guard does not lock them.
+
+## Git flow
+
+`branching` in the project table is `gitflow` (default) or `trunk`. In the git flow, a feature branch and a bugfix branch start from `develop`. A hotfix branch starts from `main`. A `[Hotfix]` PR tells the reviewer to merge `main` back into `develop`. If `develop` does not exist, bishop uses `main` and logs a warning. In `trunk`, every branch starts from `main`. A separate e2e repo gets the branch `<kind>/<issue repo>-<number>-<slug>`. A PR belongs to bishop when its body has the text `shipped by bishop`.
+
+## Usage limits
+
+A usage limit of Claude Code is a wait, not a failure. The run stops in the stage `waiting` and saves `resume_after`. `bishop run` sleeps until the reset and runs again, at most 3 times. Use `--no-wait` to stop at once. The watcher skips a waiting run until the reset. If all runs wait, it sleeps until the first reset. `limit_fallback_wait_minutes` (60) sets the wait when the reset time is unknown.
+
+## Notifications
+
+The `[notify]` table in the main config sets who gets a message. `on` lists the events: `needs_human`, `failed`, `circuit_open`, `daily_budget`, `done`, `waiting_limit`. bishop starts the workflow `.github/workflows/notify.yml` of `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. `command` is an optional shell hook. It gets `BISHOP_NOTIFY_TITLE`, `BISHOP_NOTIFY_BODY` and the body on stdin. bishop does not send the same event for the same run twice in 24 hours. Run `bishop notify-test` to test the setup.
 
 The `[project.graph]` table changes the graph. The example skips the spec gate and adds a license check after converge.
 
@@ -160,37 +181,48 @@ extra = [{ after = "converge", name = "license-check", run = ["..."] }]
 
 ## Limits
 
+- `max_budget_usd`: 8 (per agent call; 0 = off)
+- `max_cost_usd_per_issue`: 25
+- `max_run_minutes`: 180 (active time of one run; 0 = off)
+- `max_cost_usd_per_day` in `[factory]`: 150 (0 = off)
+- `max_consecutive_failures` in `[factory]`: 3 (0 = off)
 - `max_converge_iterations`: 6
 - `max_review_rounds`: 3
+- `max_security_rounds`: 2
+- `limit_fallback_wait_minutes`: 60
 - `max_spec_fixes`: 2
 - `max_node_visits`: 12
-- `max_cost_usd_per_issue`: 25
 - `max_diff_lines`: 1500
 
+The ledger (`ledger.jsonl` in the work folder) records the cost of each agent call. Use `bishop cost` to read it.
+When the daily budget is used, the run waits and continues the next day.
+Time that a run spends in the `waiting` stage does not count toward `max_run_minutes`.
+When the watcher sees `max_consecutive_failures` failed or stopped runs in a row, it writes `circuit-open` in the work folder and stops with exit code 3.
+Start it again with `bishop watch --reset-circuit`.
 A loop also stops when a fix makes no progress.
 
 ## Use it in CI
 
-`contrib/github-actions/bship.yml` is a workflow template for continuous integration (CI). Copy it to `.github/workflows/` in a target repository. It runs bship when somebody adds the `bship` label to an issue.
+`contrib/github-actions/bishop.yml` is a workflow template for continuous integration (CI). Copy it to `.github/workflows/` in a target repository. It runs bishop when somebody adds the `bishop` label to an issue.
 
 Warning: the agents run commands on the runner. Use a token with the smallest scope that works.
 
 Add these two secrets to the target repository:
 
-1. `BSHIP_GH_TOKEN`: a token with repo and workflow scopes. bship also uses this token for GitHub Packages.
+1. `BISHOP_GH_TOKEN`: a token with repo and workflow scopes. bishop also uses this token for GitHub Packages.
 2. `CLAUDE_CODE_OAUTH_TOKEN`: the token from `claude setup-token`.
 
 ## Labels
 
 | Label | Meaning |
 | --- | --- |
-| `bship` | Queue the issue. |
-| `bship:in-progress` | bship claimed the issue and works on it. |
-| `bship:ready` | The PR waits for a human merge. |
-| `bship:needs-human` | bship stopped. The issue comment gives the reason. |
-| `bship:failed` | An error occurred. The comment gives the stage and the run folder. |
-| `bship:spec-review` | The spec waits for review. |
-| `bship:spec-approved` | A human approved the spec. The run continues. |
+| `bishop` | Queue the issue. |
+| `bishop:in-progress` | bishop claimed the issue and works on it. |
+| `bishop:ready` | The PR waits for a human merge. |
+| `bishop:needs-human` | bishop stopped. The issue comment gives the reason. |
+| `bishop:failed` | An error occurred. The comment gives the stage and the run folder. |
+| `bishop:spec-review` | The spec waits for review. |
+| `bishop:spec-approved` | A human approved the spec. The run continues. |
 
 ## Design sources
 
@@ -214,4 +246,4 @@ The design follows patterns from public write-ups about agent software factories
 - https://reqnroll.net/ — Reqnroll, the Gherkin runner for .NET.
 - https://playwright.dev/ — Playwright for API and browser tests.
 
-The graph topology, the ceremony table, the bounded convergence loop and the script boundaries are bship design decisions. They do not come from a source.
+The graph topology, the ceremony table, the bounded convergence loop and the script boundaries are bishop design decisions. They do not come from a source.

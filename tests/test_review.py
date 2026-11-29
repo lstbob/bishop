@@ -1,6 +1,6 @@
 import unittest
 
-from bship import review
+from bishop import review
 
 
 def finding(sev, **extra):
@@ -26,7 +26,7 @@ class ReviewTest(unittest.TestCase):
             "findings": [finding("blocker", title="a|b", detail="line1\nline2")],
         }
         text = review.render_markdown(data, 2, "opus")
-        self.assertIn("### bship review — round 2 (opus)", text)
+        self.assertIn("### bishop review — round 2 (opus)", text)
         self.assertIn("**Verdict:** changes_requested · 1 finding(s)", text)
         self.assertIn("| blocker | `a.cs:3` | **a\\|b** — line1 line2 |", text)
 

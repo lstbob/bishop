@@ -1,9 +1,9 @@
 import unittest
 from unittest import mock
 
-from bship import gh, state
-from bship.shell import CommandError
-from bship.state import RunState
+from bishop import gh, state
+from bishop.shell import CommandError
+from bishop.state import RunState
 
 
 class LastCheckpointTests(unittest.TestCase):
@@ -21,26 +21,26 @@ class LastCheckpointTests(unittest.TestCase):
 
 
 class EditLabelsTests(unittest.TestCase):
-    def test_creates_a_missing_bship_label_and_retries(self):
+    def test_creates_a_missing_bishop_label_and_retries(self):
         calls = []
 
         def fake_gh(args):
             calls.append(args)
             if len(calls) == 1:
-                raise CommandError(args, 1, "", "failed to update: 'bship:ready' not found")
+                raise CommandError(args, 1, "", "failed to update: 'bishop:ready' not found")
             return ""
 
         with mock.patch.object(gh, "_gh", side_effect=fake_gh), \
                 mock.patch.object(gh, "ensure_labels") as ensure:
-            gh.edit_labels("o", "r", 1, ["bship:ready"], [])
+            gh.edit_labels("o", "r", 1, ["bishop:ready"], [])
         ensure.assert_called_once()
-        self.assertEqual(list(ensure.call_args.args[2]), ["bship:ready"])
+        self.assertEqual(list(ensure.call_args.args[2]), ["bishop:ready"])
         self.assertEqual(len(calls), 2)
 
     def test_other_errors_still_raise(self):
         with mock.patch.object(gh, "_gh", side_effect=CommandError(["gh"], 1, "", "HTTP 500")):
             with self.assertRaises(CommandError):
-                gh.edit_labels("o", "r", 1, ["bship:ready"], [])
+                gh.edit_labels("o", "r", 1, ["bishop:ready"], [])
 
 
 if __name__ == "__main__":

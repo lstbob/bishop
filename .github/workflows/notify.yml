@@ -1,0 +1,26 @@
+name: notify
+on:
+  workflow_dispatch:
+    inputs:
+      title: { description: "Issue title", required: true }
+      body: { description: "Issue body", required: true }
+      assignee: { description: "User to assign", required: false, default: "" }
+      labels: { description: "Comma-separated labels", required: false, default: "bishop-alert" }
+permissions:
+  issues: write
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open the alert issue as github-actions[bot]
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ inputs.title }}
+          BODY: ${{ inputs.body }}
+          ASSIGNEE: ${{ inputs.assignee }}
+          LABELS: ${{ inputs.labels }}
+        run: |
+          for l in ${LABELS//,/ }; do gh label create "$l" -R "$GITHUB_REPOSITORY" --color d93f0b --force >/dev/null; done
+          args=(--title "$TITLE" --label "$LABELS")
+          [ -n "$ASSIGNEE" ] && args+=(--assignee "$ASSIGNEE")
+          printf '%s\n' "$BODY" | gh issue create -R "$GITHUB_REPOSITORY" "${args[@]}" --body-file -

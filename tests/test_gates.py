@@ -1,6 +1,6 @@
 import unittest
 
-from bship.gitops import added_lines, forbidden_hits
+from bishop.gitops import added_lines, forbidden_hits
 
 DIFF = """diff --git a/src/A.cs b/src/A.cs
 --- a/src/A.cs

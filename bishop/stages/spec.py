@@ -1,0 +1,56 @@
+"""Spec node: requirements, features and plan from the issue."""
+from __future__ import annotations
+
+from bishop.config import TIER_ROLES
+
+import json
+
+from bishop import agent
+from bishop.graph import Stop
+
+
+def _suffix(ctx) -> str:
+    st, parts = ctx.st, ""
+    if st.spec_feedback:
+        parts += "\n\n## Feedback from a human\n\n" + st.spec_feedback
+    if st.lint_errors:
+        parts += (
+            "\n\n## Lint errors from bishop\n\n" + "\n".join(f"- {e}" for e in st.lint_errors)
+            + "\n\nPrevious specification:\n```json\n" + json.dumps(st.plan, indent=2) + "\n```"
+        )
+    return parts
+
+
+def _call(f, ctx, model: str, name: str):
+    return f.call(
+        ctx, role="spec", model=model, prompt="spec", schema=agent.SPEC_SCHEMA,
+        log_name=name, read_only=True, suffix=_suffix(ctx),
+    )
+
+
+def run(f, ctx) -> str:
+    st, cfg = ctx.st, f.cfg
+    retry = bool(st.lint_errors) and bool(st.models)
+    model = st.models["plan"] if retry else cfg.models.plan
+    f._log(st, "specifying")
+    result = _call(f, ctx, model, f"spec-{st.spec_fixes}")
+    escalate = cfg.models.plan_escalate
+    if (
+        not retry and result.data.get("decision") == "go"
+        and result.data.get("complexity") == "complex" and escalate != model
+    ):
+        f._log(st, f"complex issue; specifying again with {escalate}")
+        model = escalate
+        result = _call(f, ctx, model, "spec-escalated")
+    data = result.data
+    st.plan = data
+    st.spec_feedback = ""
+    (ctx.rd / "plan.md").write_text(data.get("plan_markdown", ""))
+    if data.get("decision") == "needs_human":
+        raise Stop("needs_human", "spec: " + data.get("reason", ""))
+    st.complexity = ctx.complexity_override or data.get("complexity", "medium")
+    st.models = {
+        "plan": model,
+        **{role: cfg.model_for(st.complexity, role) for role in sorted(TIER_ROLES)},
+    }
+    return "ok"

@@ -3,17 +3,17 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "bship"
-version = "0.3.0"
+name = "bishop"
+version = "0.4.0"
 description = "Local software factory: GitHub issue to reviewed, auto-fixed pull request with Claude Code."
 requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
-bship = "bship.cli:main"
+bishop = "bishop.cli:main"
 
 [tool.setuptools]
-packages = ["bship"]
+packages = ["bishop"]
 
 [tool.setuptools.package-data]
-bship = ["prompts/*.md"]
+bishop = ["prompts/*.md"]

@@ -85,7 +85,7 @@ def run_check(base: str, check: dict, token: str) -> tuple[int, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="bship e2e smoke checks")
+    parser = argparse.ArgumentParser(description="bishop e2e smoke checks")
     parser.add_argument("--base", required=True)
     args = parser.parse_args(argv)
 

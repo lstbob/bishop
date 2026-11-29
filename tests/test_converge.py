@@ -4,9 +4,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from bship.graph import Stop
-from bship.state import RunState
-from bship.stages import converge, spec_gate
+from bishop.graph import Stop
+from bishop.state import RunState
+from bishop.stages import converge, spec_gate
 
 
 def entry(gate="unit", tail="boom"):
@@ -118,14 +118,14 @@ class HumanNodeTest(unittest.TestCase):
             gh.comment.assert_called_once()
             self.assertEqual(spec_gate.run(FakeGate([], []), ctx), "waiting")
             gh.comment.assert_called_once()
-            self.assertEqual(spec_gate.run(FakeGate(["bship:spec-approved"], []), ctx), "ok")
+            self.assertEqual(spec_gate.run(FakeGate(["bishop:spec-approved"], []), ctx), "ok")
 
     def test_revise(self):
         ctx = self.ctx()
         comments = [
-            {"body": "old /bship revise ignored"},
+            {"body": "old /bishop revise ignored"},
             {"body": spec_gate.MARKER + " ..."},
-            {"body": "/bship revise add a 404 case"},
+            {"body": "/bishop revise add a 404 case"},
         ]
         with mock.patch.object(spec_gate, "gh"):
             spec_gate.run(FakeGate([], []), ctx)
