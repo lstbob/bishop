@@ -1,6 +1,8 @@
 """Pull request node: one PR per changed repository."""
 from __future__ import annotations
 
+import re
+
 from bishop import gh, gitops, globs, guards, prbody, shell, state
 from bishop.values import all_entries
 
@@ -8,6 +10,12 @@ from bishop.values import all_entries
 def _ahead(wt, base: str) -> int:
     out = shell.run(["git", "-C", str(wt), "rev-list", "--count", f"origin/{base}..HEAD"]).stdout
     return int(out.strip() or 0)
+
+
+def pr_title(issue_title: str, commit_subject: str, number: int) -> str:
+    text = re.sub(r"^\s*\[[^\]]*\]\s*", "", issue_title)
+    text = re.sub(r"\s*\(Part of [^)]*\)\s*$", "", text).strip()
+    return text or commit_subject or f"Implement #{number}"
 
 
 def _open(f, ctx, repo: str, wt, title: str, body: str) -> int:
@@ -28,7 +36,7 @@ def run(f, ctx) -> str:
     outside = guards.outside_plan(
         changed, spec.get("files", []), project.test_proof.test_globs, [project.spec.dir]
     )
-    title = st.impl.get("commit_subject") or f"Implement #{st.number}"
+    title = pr_title(ctx.issue.title if ctx.issue else "", st.impl.get("commit_subject", ""), st.number)
     reqs, features = spec.get("requirements", []), spec.get("features", [])
 
     def issue_body(companion: str) -> str:

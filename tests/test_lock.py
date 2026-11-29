@@ -44,3 +44,17 @@ class CircuitSkipTests(unittest.TestCase):
             c.record(f"o/r#{n + 2}", skipped)
         self.assertEqual(c.streak, 1)
         self.assertFalse(c.tripped)
+
+
+class PrTitleTests(unittest.TestCase):
+    def test_title_comes_from_the_issue_without_prefix_and_parent(self):
+        from bishop.stages.pr import pr_title
+        self.assertEqual(
+            pr_title("[Bug] Remove the commit retry (Part of lstbob/tsqr-domain#5)", "Pin a package", 32),
+            "Remove the commit retry",
+        )
+
+    def test_falls_back_to_the_commit_subject(self):
+        from bishop.stages.pr import pr_title
+        self.assertEqual(pr_title("", "Fix the guard", 46), "Fix the guard")
+        self.assertEqual(pr_title("", "", 46), "Implement #46")
