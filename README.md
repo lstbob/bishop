@@ -187,6 +187,7 @@ Other commands:
 - `bishop usage [--refresh]` shows the usage windows and the pause state.
 - `bishop pause` pauses bishop until `bishop approve`.
 - `bishop stop OWNER/REPO#N` stops one run. The run goes to `needs_human`. Continue it with `bishop run --retry OWNER/REPO#N`.
+- `bishop resume OWNER/REPO#N` queues a run in `needs_human` or `failed` again. The watcher continues it from its last step.
 
 `max_parallel` must be 1, 2, or 3.
 

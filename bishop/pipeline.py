@@ -16,6 +16,7 @@ from bishop.state import RunState
 
 LABELS = gh.BISHOP_LABELS
 STOPPED_BY_USER = "stopped by the user"
+RESUMED_BY_USER = "resumed by a person"
 PAUSED_PREFIX = "paused: "
 APPROVE_LABEL = "bishop:approve"
 

@@ -23,3 +23,16 @@ test('a POST to /api/pause is rejected in read-only mode', async ({ page }) => {
   });
   expect(status).toBe(403);
 });
+
+test('a POST to /api/runs/resume is rejected in read-only mode', async ({ page }) => {
+  await page.goto('/');
+  const status = await page.evaluate(async () => {
+    const r = await fetch('/api/runs/resume', {
+      method: 'POST',
+      headers: { 'X-Bishop-Monitor': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref: 'o/r#1' }),
+    });
+    return r.status;
+  });
+  expect(status).toBe(403);
+});

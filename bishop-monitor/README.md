@@ -13,11 +13,12 @@ bishop-monitor is a local dashboard for the bishop software factory.
 
 - The server binds only to 127.0.0.1.
 - The server rejects requests with a different Host header.
-- The app is read-only, except for the three controls in the Controls section.
+- The app is read-only, except for the controls in the Controls section.
 
 ## Controls
 
 - The Stop button is in each row of the Working and Waiting runs. It runs `bishop stop OWNER/REPO#N`.
+- The Resume button is in each row of the Needs human and Failed runs. It runs `bishop resume OWNER/REPO#N`. Bishop then continues the run from its last step.
 - The Pause bishop button runs `bishop pause`. Bishop then starts no new agent calls.
 - The Approve and continue button runs `bishop approve`. It shows when bishop is paused.
 - Each button asks for confirmation first. The output of the command shows in a banner.
