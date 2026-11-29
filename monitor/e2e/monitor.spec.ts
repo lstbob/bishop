@@ -36,3 +36,8 @@ test('a POST to /api/runs/resume is rejected in read-only mode', async ({ page }
   });
   expect(status).toBe(403);
 });
+
+test('page shows the open pull requests heading', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /^Open pull requests/ })).toBeVisible({ timeout: 30_000 });
+});
