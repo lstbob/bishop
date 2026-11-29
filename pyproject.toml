@@ -16,4 +16,4 @@ bishop = "bishop.cli:main"
 packages = ["bishop"]
 
 [tool.setuptools.package-data]
-bishop = ["prompts/*.md"]
+bishop = ["prompts/*.md", "logo.ans"]
