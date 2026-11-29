@@ -1,6 +1,8 @@
 """Spec node: requirements, features and plan from the issue."""
 from __future__ import annotations
 
+from bishop.config import TIER_ROLES
+
 import json
 
 from bishop import agent
@@ -49,6 +51,6 @@ def run(f, ctx) -> str:
     st.complexity = ctx.complexity_override or data.get("complexity", "medium")
     st.models = {
         "plan": model,
-        **{role: cfg.model_for(st.complexity, role) for role in ("implement", "fix", "review", "tests")},
+        **{role: cfg.model_for(st.complexity, role) for role in sorted(TIER_ROLES)},
     }
     return "ok"
