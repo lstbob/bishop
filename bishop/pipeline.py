@@ -127,6 +127,18 @@ class Factory:
         rd = state.run_dir(cfg.workdir, owner, repo, number)
         if fresh:
             self._remove_run(owner, repo, number, project)
+        if not state.acquire_lock(rd):
+            st = state.load(rd) or RunState(owner, repo, number)
+            self._log(st, "another process runs this issue; skipped")
+            return st
+        try:
+            return self._run_locked(owner, repo, number, project, rd, complexity, until, spec_only, retry)
+        finally:
+            state.release_lock(rd)
+
+    def _run_locked(self, owner, repo, number, project, rd, complexity, until, spec_only, retry) -> RunState:
+        from bishop import stages
+        cfg = self.cfg
         st = state.load(rd) or RunState(owner, repo, number)
         if retry and st.stage in ("failed", "needs_human") and st.node:
             st.stage = state.last_checkpoint(st)
