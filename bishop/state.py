@@ -126,3 +126,34 @@ def resume_time(st: RunState) -> datetime | None:
     except ValueError:
         return None
     return when if when.tzinfo else when.astimezone()
+
+
+def acquire_lock(rd: Path) -> bool:
+    import os
+    rd.mkdir(parents=True, exist_ok=True)
+    lock = rd / "run.lock"
+    for _ in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                pid = int(lock.read_text().strip() or "0")
+                os.kill(pid, 0)
+                return False
+            except (ValueError, ProcessLookupError, PermissionError, FileNotFoundError):
+                lock.unlink(missing_ok=True)
+                continue
+        with os.fdopen(fd, "w") as fh:
+            fh.write(str(os.getpid()))
+        return True
+    return False
+
+
+def release_lock(rd: Path) -> None:
+    import os
+    lock = rd / "run.lock"
+    try:
+        if lock.read_text().strip() == str(os.getpid()):
+            lock.unlink()
+    except FileNotFoundError:
+        pass
