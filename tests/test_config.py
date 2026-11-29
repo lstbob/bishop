@@ -95,6 +95,24 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(cfg.model_for("simple", "fix"), "haiku")
             self.assertEqual(cfg.model_for("complex", "fix"), "opus")
 
+    def test_max_parallel_must_be_1_to_3(self):
+        with tempfile.TemporaryDirectory() as d:
+            main = MAIN.replace("[factory]", "[factory]\nmax_parallel = 4")
+            with self.assertRaisesRegex(ValueError, "max_parallel must be 1, 2 or 3"):
+                load_config(write_config(Path(d), main=main))
+
+    def test_usage_warn_above_pause_is_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            main = MAIN + "\n[limits]\nusage_warn_at = 0.8\nusage_pause_at = 0.7\n"
+            with self.assertRaisesRegex(ValueError, "usage_warn_at and usage_pause_at"):
+                load_config(write_config(Path(d), main=main))
+
+    def test_usage_defaults(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = load_config(write_config(Path(d)))
+            self.assertEqual((cfg.limits.usage_warn_at, cfg.limits.usage_pause_at), (0.60, 0.70))
+            self.assertIn("usage_pause", cfg.notify.on)
+
     def test_unknown_tier_key(self):
         with tempfile.TemporaryDirectory() as d:
             main = MAIN + '\n[models.tiers.simple]\nbogus = "x"\n'

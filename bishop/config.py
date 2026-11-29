@@ -13,7 +13,8 @@ DEFAULT_TIERS = {
     "complex": {"implement": "opus", "fix": "opus", "review": "opus", "tests": "opus", "security": "opus"},
 }
 TIER_ROLES = {"implement", "fix", "review", "tests", "security"}
-NOTIFY_EVENTS = {"needs_human", "failed", "circuit_open", "daily_budget", "done", "waiting_limit"}
+NOTIFY_EVENTS = {"needs_human", "failed", "circuit_open", "daily_budget", "done", "waiting_limit",
+                 "usage_warning", "usage_pause"}
 
 
 def _default_tiers() -> dict[str, dict[str, str]]:
@@ -45,12 +46,17 @@ class Limits:
     max_run_minutes: int = 180
     limit_fallback_wait_minutes: int = 60
     max_security_rounds: int = 2
+    usage_pause_at: float = 0.70
+    usage_warn_at: float = 0.60
+    usage_probe_minutes: int = 10
 
 
 @dataclass
 class Notify:
     on: list[str] = field(
-        default_factory=lambda: ["needs_human", "failed", "circuit_open", "daily_budget"]
+        default_factory=lambda: [
+            "needs_human", "failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause",
+        ]
     )
     github_repo: str = ""
     workflow: str = "notify.yml"
@@ -387,6 +393,10 @@ def load_config(path: Path | None) -> Config:
     _check_keys("factory", factory, FACTORY_KEYS)
     models = _parse_models(dict(data.get("models", {})))
     limits = _fill("limits", Limits, dict(data.get("limits", {})))
+    if not 0 < limits.usage_warn_at <= limits.usage_pause_at <= 1:
+        raise ValueError("limits: usage_warn_at and usage_pause_at must satisfy 0 < warn <= pause <= 1")
+    if int(factory.get("max_parallel", 2)) not in (1, 2, 3):
+        raise ValueError("factory: max_parallel must be 1, 2 or 3")
     agent = _fill("agent", AgentCfg, dict(data.get("agent", {})))
     notify = _fill("notify", Notify, dict(data.get("notify", {})))
     bad = [e for e in notify.on if e not in NOTIFY_EVENTS]

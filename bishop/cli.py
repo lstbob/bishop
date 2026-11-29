@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
+import signal
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
 
-from bishop import detect, gh, gitops, graph, initcmd, ledger, pipeline, proposals, speclint, state, stages
+from bishop import detect, gh, gitops, graph, initcmd, ledger, pipeline, proposals, speclint, state, stages, usage
 from bishop.config import Config, load_config
 from bishop.shell import CommandError, run
 
@@ -118,7 +120,87 @@ def cmd_queue(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def _usage_line(cfg: Config) -> str:
+    snap = usage.load_snapshot(cfg.workdir)
+    if snap is None or not snap.windows:
+        return "usage: no data"
+    parts = ", ".join(f"{usage.label(w.name)} {round(w.utilization * 100)}%" for w in snap.windows)
+    status = usage.read_pause(cfg.workdir).get("status") or "ok"
+    return f"usage: {parts} — gate {status}"
+
+
+def cmd_usage(cfg: Config, args: argparse.Namespace) -> int:
+    if args.refresh:
+        fresh = usage.probe(cfg.agent.claude_bin, cfg.workdir)
+        if fresh is None:
+            print("bishop: could not read the Claude usage", file=sys.stderr)
+            return 1
+        usage.save_snapshot(cfg.workdir, fresh)
+    snap = usage.load_snapshot(cfg.workdir)
+    for win in snap.windows if snap else []:
+        reset = f" (resets {datetime.fromtimestamp(win.resets_at):%H:%M})" if win.resets_at else ""
+        print(f"{usage.label(win.name)}: {round(win.utilization * 100)}%{reset}")
+    limits = cfg.limits
+    gate = usage.evaluate(cfg.workdir, snap, limits.usage_pause_at, limits.usage_warn_at, datetime.now().astimezone())
+    print(f"gate: {gate.status} — {gate.reason}")
+    return 0
+
+
+def cmd_pause(cfg: Config, args: argparse.Namespace) -> int:
+    usage.pause(cfg.workdir, datetime.now().astimezone())
+    print("bishop paused: no new agent calls until `bishop approve`")
+    return 0
+
+
+def cmd_approve(cfg: Config, args: argparse.Namespace) -> int:
+    until = usage.approve(cfg.workdir, datetime.now().astimezone())
+    print(f"bishop approved until {until:%H:%M}")
+    return 0
+
+
+def _signal_agents(rd: Path) -> int:
+    root = rd.resolve()
+    count = 0
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            cwd = Path(os.readlink(proc / "cwd"))
+            cmdline = (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+            if "claude" in cmdline and (cwd == root or root in cwd.parents):
+                os.kill(int(proc.name), signal.SIGTERM)
+                count += 1
+        except (OSError, ValueError):
+            continue
+    return count
+
+
+def cmd_stop(cfg: Config, args: argparse.Namespace) -> int:
+    (owner, repo, number), = _parse_refs(cfg, [args.ref])
+    ref = f"{owner}/{repo}#{number}"
+    rd = state.run_dir(cfg.workdir, owner, repo, number)
+    rd.mkdir(parents=True, exist_ok=True)
+    flag = rd / "stop-requested"
+    flag.write_text(datetime.now().astimezone().isoformat(timespec="seconds"))
+    stopped = _signal_agents(rd)
+    print(f"stop requested for {ref} ({stopped} agent processes stopped)")
+    if not state.acquire_lock(rd):
+        return 0
+    try:
+        st = state.load(rd)
+        if st is not None and st.stage not in state.TERMINAL:
+            st.advance("needs_human", pipeline.STOPPED_BY_USER)
+            pipeline.Factory(cfg)._finish_user_stop(st, rd)
+            print(f"{ref} is now needs_human")
+        else:
+            flag.unlink(missing_ok=True)
+    finally:
+        state.release_lock(rd)
+    return 0
+
+
 def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
+    print(_usage_line(cfg))
     states = state.list_all(cfg.workdir)
     if not states:
         print("no runs")
@@ -329,6 +411,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--write", default="")
     p.add_argument("--force", action="store_true")
     sub.add_parser("notify-test", help="send one test notification")
+    p = sub.add_parser("usage", help="show the Claude usage and the pause gate")
+    p.add_argument("--refresh", action="store_true", help="read the usage with a small Claude call first")
+    sub.add_parser("pause", help="pause all new agent calls until `bishop approve`")
+    sub.add_parser("approve", help="approve work above the usage pause limit until the window resets")
+    p = sub.add_parser("stop", help="stop a run now; continue it later with run --retry")
+    p.add_argument("ref", metavar="REF")
     sub.add_parser("cost", help="show the spent budget from the ledger")
     sub.add_parser("status", help="show all run states")
     sub.add_parser("labels", help="create the bishop labels in every repo")
@@ -346,6 +434,7 @@ COMMANDS = {
     "run": cmd_run, "watch": cmd_watch, "queue": cmd_queue, "status": cmd_status,
     "labels": cmd_labels, "clean": cmd_clean, "propose-tests": cmd_propose_tests,
     "spec": cmd_spec, "graph": cmd_graph, "cost": cmd_cost, "notify-test": cmd_notify_test,
+    "usage": cmd_usage, "pause": cmd_pause, "approve": cmd_approve, "stop": cmd_stop,
 }
 
 
