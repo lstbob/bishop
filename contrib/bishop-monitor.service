@@ -4,7 +4,7 @@ After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=%h/dev/bishop/local-monitor
+WorkingDirectory=%h/dev/bishop/monitor
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStartPre=/bin/sh -c 'test -f dist/bishop-monitor/browser/index.html || npx ng build'
 ExecStart=/usr/bin/env node server/server.mjs

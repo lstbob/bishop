@@ -1,6 +1,6 @@
 # bishop-monitor
 
-bishop-monitor is a local dashboard for the bishop software factory. Its code is in the folder `local-monitor/` of the bishop repository.
+bishop-monitor is a local dashboard for the bishop software factory. Its code is in the folder `monitor/` of the bishop repository.
 
 ## What it shows
 
@@ -42,7 +42,7 @@ Safety rules:
 ## Run it locally
 
 1. Get the code: `git clone https://github.com/lstbob/bishop.git`, or use your existing checkout.
-2. Go to the app folder: `cd bishop/local-monitor`.
+2. Go to the app folder: `cd bishop/monitor`.
 3. Install the packages: `npm install`.
 4. Build the app and start the server: `npm start`.
 5. Open http://127.0.0.1:4310 in a browser on the same machine.
