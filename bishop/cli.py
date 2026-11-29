@@ -154,7 +154,10 @@ def cmd_pause(cfg: Config, args: argparse.Namespace) -> int:
 
 def cmd_approve(cfg: Config, args: argparse.Namespace) -> int:
     until = usage.approve(cfg.workdir, datetime.now().astimezone())
-    print(f"bishop approved until {until:%H:%M}")
+    if until is None:
+        print("bishop resumed: the manual pause is removed; the usage pause stays active")
+    else:
+        print(f"bishop approved until {until:%H:%M}")
     return 0
 
 

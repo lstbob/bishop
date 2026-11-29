@@ -28,7 +28,8 @@ class ApproveLabelTests(unittest.TestCase):
     def test_label_approves_and_is_removed(self):
         with tempfile.TemporaryDirectory() as d:
             f = make_factory(d)
-            usage.pause(Path(d), datetime.now().astimezone())
+            reset = int(datetime.now().astimezone().timestamp()) + 3600
+            usage.write_pause(Path(d), {"status": "paused", "resets_at": reset, "manual": False})
             with mock.patch.object(gh, "list_labeled", return_value=[(7, "t")]), \
                     mock.patch.object(gh, "edit_labels") as edit, \
                     mock.patch.object(gh, "comment") as comment:
@@ -36,6 +37,17 @@ class ApproveLabelTests(unittest.TestCase):
             edit.assert_called_once_with("o", "r", 7, [], ["bishop:approve"])
             self.assertIn("bishop approved", comment.call_args.args[3])
             self.assertEqual(f.usage_gate().status, "approved")
+
+    def test_label_after_manual_pause_only_unpauses(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = make_factory(d)
+            usage.pause(Path(d), datetime.now().astimezone())
+            with mock.patch.object(gh, "list_labeled", return_value=[(7, "t")]), \
+                    mock.patch.object(gh, "edit_labels"), \
+                    mock.patch.object(gh, "comment") as comment:
+                self.assertTrue(f._approve_by_label())
+            self.assertIn("usage pause stays active", comment.call_args.args[3])
+            self.assertEqual(f.usage_gate().status, "ok")
 
     def test_no_label_keeps_the_pause(self):
         with tempfile.TemporaryDirectory() as d:

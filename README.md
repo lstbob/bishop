@@ -194,7 +194,7 @@ To continue after a pause:
 Other commands:
 
 - `bishop usage [--refresh]` shows the usage windows and the pause state.
-- `bishop pause` pauses bishop until `bishop approve`.
+- `bishop pause` pauses bishop until `bishop approve`. After a manual pause, `bishop approve` only removes that pause. The usage pause at `usage_pause_at` stays active.
 - `bishop stop OWNER/REPO#N` stops one run. The run goes to `needs_human`. Continue it with `bishop run --retry OWNER/REPO#N`.
 - `bishop resume OWNER/REPO#N` queues a run in `needs_human` or `failed` again. The watcher continues it from its last step.
 
