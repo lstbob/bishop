@@ -75,6 +75,7 @@ BISHOP_LABELS = {
     "bishop": ("5319e7", "Queue this issue for the bishop factory"),
     "bishop:in-progress": ("fbca04", "bishop is working on this issue"),
     "bishop:ready": ("0e8a16", "bishop opened a reviewed PR that waits for a human merge"),
+    "bishop:merged": ("6f42c1", "bishop merged the PR and released it"),
     "bishop:needs-human": ("d93f0b", "bishop stopped and needs a human decision"),
     "bishop:failed": ("b60205", "bishop failed; see the run log"),
     "bishop:spec-review": ("c5def5", "bishop waits for a human to approve the specification"),
@@ -135,11 +136,20 @@ def find_pr(owner: str, repo: str, head: str) -> int | None:
 
 
 def pr_ready(owner: str, repo: str, pr: int) -> None:
-    _gh(["pr", "ready", str(pr), "-R", f"{owner}/{repo}"])
+    out = _gh(["pr", "view", str(pr), "-R", f"{owner}/{repo}", "--json", "isDraft"])
+    if json.loads(out).get("isDraft"):
+        _gh(["pr", "ready", str(pr), "-R", f"{owner}/{repo}"])
 
 
-def pr_merge_auto(owner: str, repo: str, pr: int) -> None:
-    _gh(["pr", "merge", str(pr), "-R", f"{owner}/{repo}", "--squash", "--auto"])
+def pr_merge(owner: str, repo: str, pr: int, delete_branch: bool = True) -> None:
+    args = ["pr", "merge", str(pr), "-R", f"{owner}/{repo}", "--merge"]
+    if delete_branch:
+        args.append("--delete-branch")
+    _gh(args)
+
+
+def close_issue(owner: str, repo: str, number: int, body: str) -> None:
+    _gh(["issue", "close", str(number), "-R", f"{owner}/{repo}", "--comment", body])
 
 
 def pr_checks(owner: str, repo: str, pr: int) -> list[dict]:

@@ -5,6 +5,7 @@ workdir = "~/.bishop"
 max_parallel = 2
 trigger_label = "bishop"
 auto_merge = false
+auto_release = false
 fix_severities = ["blocker", "major", "minor"]
 commit_trailer = "Co-Authored-By: Claude <noreply@anthropic.com>"
 

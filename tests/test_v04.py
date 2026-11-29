@@ -176,7 +176,7 @@ class BranchingTests(unittest.TestCase):
         self.assertEqual(self.plan("[Bug] x", branching="trunk").base, "main")
 
     def test_companion_and_read_branch(self):
-        self.assertEqual(branching.companion_branch("feature", "identity", 24, "s"), "feature/identity-24-s")
+        self.assertEqual(branching.companion_branch("feature", "identity", 24, "s"), "feature/24-identity-s")
         self.assertEqual(branching.read_branch(project(), True), "develop")
         self.assertEqual(branching.read_branch(project(), False), "main")
         self.assertEqual(branching.read_branch(project(branching="trunk"), True), "main")
