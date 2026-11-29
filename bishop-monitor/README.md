@@ -27,6 +27,16 @@ bishop-monitor is a local dashboard for the bishop software factory.
 2. Run `npm start`.
 3. Open http://127.0.0.1:4310.
 
+## Run as a service
+
+1. Run `npm install` and `npx ng build` in this folder.
+2. Copy `../contrib/bishop-monitor.service` to `~/.config/systemd/user/`.
+3. Run `systemctl --user daemon-reload`.
+4. Run `systemctl --user enable --now bishop-monitor`.
+5. Open http://127.0.0.1:4310.
+
+After a `git pull` that changes the app, run `npx ng build` and `systemctl --user restart bishop-monitor`. Read the log with `journalctl --user -u bishop-monitor -f`.
+
 ## Dev mode
 
 1. Run `npm run dev`.
