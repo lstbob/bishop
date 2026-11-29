@@ -387,7 +387,7 @@ class Factory:
                 refs: list[tuple[str, str, int]] = []
                 for project in self.cfg.projects:
                     for repo in project.repos:
-                        for label in (self.cfg.trigger_label, "bishop:spec-review"):
+                        for label in (self.cfg.trigger_label, "bishop:spec-review", "bishop:in-progress"):
                             try:
                                 for number, _title in gh.list_labeled(project.owner, repo, label):
                                     ref = (project.owner, repo, number)

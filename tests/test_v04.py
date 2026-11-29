@@ -394,3 +394,18 @@ class LimitsConfigTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SecurityModelFallbackTests(unittest.TestCase):
+    def test_old_state_without_security_model_gets_the_tier_model(self):
+        from types import SimpleNamespace
+        from bishop.stages import security
+        cfg = SimpleNamespace(model_for=lambda complexity, role: f"{complexity}-{role}")
+        st = SimpleNamespace(models={"review": "opus"}, complexity="medium")
+        self.assertEqual(security._model(SimpleNamespace(cfg=cfg), st), "medium-security")
+        self.assertEqual(st.models["security"], "medium-security")
+
+    def test_spec_model_table_covers_every_tier_role(self):
+        import inspect
+        from bishop.stages import spec
+        self.assertIn("sorted(TIER_ROLES)", inspect.getsource(spec))

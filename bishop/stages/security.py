@@ -6,20 +6,26 @@ from bishop.graph import Stop
 from bishop.stages.review import changed_files
 
 
+def _model(f, st) -> str:
+    if "security" not in st.models:
+        st.models["security"] = f.cfg.model_for(st.complexity, "security")
+    return st.models["security"]
+
+
 def run(f, ctx) -> str:
     st, cfg = ctx.st, f.cfg
     st.security_round += 1
     n = st.security_round
     f._log(st, f"security review round {n}")
     result = f.call(
-        ctx, role="security", model=st.models["security"], prompt="security",
+        ctx, role="security", model=_model(f, st), prompt="security",
         schema=agent.SECURITY_SCHEMA, log_name=f"security-{n}", read_only=True,
         extra={"round": str(n)},
     )
     kept, dropped = rules.filter_findings(result.data.get("findings", []), changed_files(ctx))
     data = {**result.data, "findings": kept}
     st.security_reviews.append(data)
-    comment = rules.render_markdown(data, n, st.models["security"], "bishop security review")
+    comment = rules.render_markdown(data, n, _model(f, st), "bishop security review")
     if dropped:
         comment += f"\nbishop dropped {len(dropped)} findings about files outside the diff\n"
     st.pending_comments.append(comment)

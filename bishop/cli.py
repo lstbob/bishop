@@ -146,13 +146,10 @@ def cmd_labels(cfg: Config, args: argparse.Namespace) -> int:
 def cmd_clean(cfg: Config, args: argparse.Namespace) -> int:
     for owner, repo, number in _parse_refs(cfg, [args.ref]):
         project = cfg.project_for(owner, repo)
-        rd = state.run_dir(cfg.workdir, owner, repo, number)
-        for name in [repo, *[c for c in project.context_repos if c != repo]]:
-            mirror = gitops.mirror_path(cfg.workdir, owner, name)
-            if mirror.exists():
-                gitops.remove_worktree(mirror, rd / name)
-        shutil.rmtree(rd, ignore_errors=True)
-        print(f"cleaned {owner}/{repo}#{number}")
+        pipeline.Factory(cfg)._remove_run(owner, repo, number, project)
+        add = [cfg.trigger_label] if args.requeue else []
+        gh.edit_labels(owner, repo, number, add, ["bishop:in-progress", "bishop:failed", "bishop:needs-human"])
+        print(f"cleaned {owner}/{repo}#{number}" + (" and queued it again" if args.requeue else ""))
     return 0
 
 
@@ -337,6 +334,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("labels", help="create the bishop labels in every repo")
     p = sub.add_parser("clean", help="remove worktrees and run folder")
     p.add_argument("ref", metavar="REF")
+    p.add_argument("--requeue", action="store_true", help="add the queue label again after the cleanup")
     p = sub.add_parser("propose-tests", help="propose integration test issues for .NET repos")
     p.add_argument("--repo", action="append", help="limit to this repo (repeatable)")
     p.add_argument("--apply", action="store_true", help="create the issues (default is a dry run)")
