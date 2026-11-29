@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from bishop import shell
+from bishop import shell, usage
 from bishop.config import Config
 
 ROLE_PREAMBLE = (
@@ -29,6 +29,7 @@ class AgentResult:
     cost_usd: float
     session_id: str
     raw: dict
+    usage: usage.Snapshot | None = None
 
 
 class AgentError(RuntimeError):
@@ -44,7 +45,7 @@ class UsageLimit(AgentError):
 
 
 LIMIT_RE = re.compile(
-    r"(?i)you(?:'|’)ve hit your ([\w -]+?) limit\s*[·.\-]\s*resets\s+(?:at\s+)?"
+    r"(?i)you(?:'|’)ve hit your ([\w -]+?) limit\s*(?:[·.\-]|\\u00b7)\s*resets\s+(?:at\s+)?"
     r"([0-9]{1,2}(?::[0-9]{2})?\s*[ap]m)(?:\s*\(([^)]+)\))?"
 )
 RATE_LIMIT_RE = re.compile(r'error type rate_limit|"type"\s*:\s*"rate_limit_error"')
@@ -81,6 +82,21 @@ def find_usage_limit(texts: list[str], fallback_minutes: int, now: datetime) -> 
         if RATE_LIMIT_RE.search(text or ""):
             return UsageLimit(now + timedelta(minutes=fallback_minutes), "rate limit", "rate")
     return None
+
+
+def parse_output(stdout: str) -> tuple[dict | None, usage.Snapshot | None]:
+    result = None
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            result = event
+    return result, usage.parse_stream(stdout or "")
 
 
 def _str_array() -> dict:
@@ -248,7 +264,7 @@ def call(
 ) -> AgentResult:
     cmd = [
         cfg.agent.claude_bin, "-p", "--model", model,
-        "--output-format", "json", "--json-schema", json.dumps(schema),
+        "--output-format", "stream-json", "--verbose", "--json-schema", json.dumps(schema),
         "--permission-mode", cfg.agent.permission_mode, "--permission-prompts", "none",
         "--effort", cfg.agent.effort, "--no-session-persistence",
         "--append-system-prompt", ROLE_PREAMBLE.format(role=role),
@@ -283,11 +299,10 @@ def call(
 
     if proc.returncode != 0:
         raise fail(proc.stderr or proc.stdout or "")
-    try:
-        raw = json.loads(proc.stdout)
-    except json.JSONDecodeError as exc:
-        raise fail(proc.stdout or proc.stderr or "") from exc
-    if not isinstance(raw, dict) or raw.get("is_error") or not isinstance(raw.get("structured_output"), dict):
+    raw, snapshot = parse_output(proc.stdout)
+    if raw is None:
+        raise fail(proc.stdout or proc.stderr or "")
+    if raw.get("is_error") or not isinstance(raw.get("structured_output"), dict):
         raise fail(proc.stdout or "")
     return AgentResult(
         data=raw["structured_output"],
@@ -295,4 +310,5 @@ def call(
         cost_usd=float(raw.get("total_cost_usd") or 0),
         session_id=raw.get("session_id", ""),
         raw=raw,
+        usage=snapshot,
     )

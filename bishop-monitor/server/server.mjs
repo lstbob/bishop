@@ -4,7 +4,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   readConfig, readRuns, readWatcher, readProcesses, readLog, readLedger, circuitOpen, readGithub,
+  readUsage, readPause, runBishop,
 } from './sources.mjs';
+import { checkPost, isValidRef } from './guards.mjs';
 
 const PORT = Number(process.env.BISHOP_MONITOR_PORT) || 4310;
 const HOST = '127.0.0.1';
@@ -20,6 +22,9 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+const MAX_BODY = 4096;
+const READONLY = process.env.BISHOP_MONITOR_READONLY === '1';
+
 const allowedHosts = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 
 function sendJson(res, status, body) {
@@ -30,12 +35,14 @@ function sendJson(res, status, body) {
 async function api(pathname, res) {
   if (pathname === '/api/local') {
     const config = await readConfig();
-    const [watcher, open, costToday, processes, runs] = await Promise.all([
+    const [watcher, open, costToday, processes, runs, usage, pause] = await Promise.all([
       readWatcher(),
       circuitOpen(config.workdir),
       readLedger(config.workdir),
       readProcesses(),
       readRuns(config.workdir),
+      readUsage(config.workdir),
+      readPause(config.workdir),
     ]);
     return sendJson(res, 200, {
       generatedAt: new Date().toISOString(),
@@ -44,6 +51,9 @@ async function api(pathname, res) {
       costToday,
       processes,
       runs,
+      usage,
+      pause,
+      thresholds: config.thresholds,
     });
   }
   if (pathname === '/api/github') {
@@ -53,6 +63,53 @@ async function api(pathname, res) {
     return sendJson(res, 200, { lines: await readLog() });
   }
   return sendJson(res, 404, { error: 'not found' });
+}
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        reject(new HttpError(413, 'body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+async function post(pathname, req, res) {
+  if (READONLY) return sendJson(res, 403, { error: 'read-only mode' });
+  const denied = checkPost(req.headers, PORT);
+  if (denied) return sendJson(res, 403, { error: denied });
+  const routes = { '/api/runs/stop': null, '/api/pause': ['pause'], '/api/approve': ['approve'] };
+  if (!(pathname in routes)) return sendJson(res, 404, { error: 'not found' });
+  let args = routes[pathname];
+  if (pathname === '/api/runs/stop') {
+    let body;
+    try {
+      body = JSON.parse(await readBody(req));
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      return sendJson(res, 400, { error: 'invalid JSON' });
+    }
+    if (!isValidRef(body?.ref)) return sendJson(res, 400, { error: 'invalid ref' });
+    args = ['stop', body.ref];
+  }
+  const result = await runBishop(args);
+  return sendJson(res, result.ok ? 200 : 500, { ok: result.ok, output: result.output });
 }
 
 async function serveStatic(pathname, res) {
@@ -93,11 +150,19 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(403, { 'content-type': 'text/plain' }).end('forbidden host');
     return;
   }
-  if (req.method !== 'GET') {
-    res.writeHead(405, { allow: 'GET' }).end();
+  const { pathname } = new URL(req.url ?? '/', `http://${HOST}:${PORT}`);
+  if (req.method === 'POST') {
+    try {
+      await post(pathname, req, res);
+    } catch (err) {
+      if (!res.headersSent) sendJson(res, err.status ?? 500, { error: String(err.message ?? err) });
+    }
     return;
   }
-  const { pathname } = new URL(req.url ?? '/', `http://${HOST}:${PORT}`);
+  if (req.method !== 'GET') {
+    res.writeHead(405, { allow: 'GET, POST' }).end();
+    return;
+  }
   try {
     if (pathname === '/api' || pathname.startsWith('/api/')) await api(pathname, res);
     else await serveStatic(pathname, res);

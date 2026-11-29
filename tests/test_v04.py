@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from bishop import agent, branching, cli, gates, gh, graph, notify, pipeline, review, state, triage
+from bishop import agent, branching, cli, gates, gh, graph, notify, pipeline, review, state, triage, usage
 from bishop.config import Gate, Limits, Notify, Project, e2e_for, e2e_gates, load_config
 from bishop.graph import Stop
 from bishop.pipeline import Ctx, Factory
@@ -52,6 +52,8 @@ def factory(workdir, **over):
         notify=over.get("notify", Notify()), projects=[SimpleNamespace(owner="o", repos=["r"])],
         fix_severities=["blocker", "major", "minor"],
     )
+    cfg.agent = SimpleNamespace(claude_bin="claude")
+    usage.save_snapshot(cfg.workdir, usage.Snapshot(datetime.now().astimezone().isoformat(), []))
     f = Factory(cfg, log=lambda m: None)
     f.now = lambda: NOW
     return f

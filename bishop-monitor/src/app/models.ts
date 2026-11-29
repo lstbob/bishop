@@ -30,6 +30,39 @@ export interface ProcessInfo {
   args: string;
 }
 
+export interface UsageWindow {
+  name: string;
+  utilization: number;
+  resets_at: number;
+}
+
+export interface Usage {
+  at: string;
+  windows: UsageWindow[];
+}
+
+export interface PauseState {
+  status: 'ok' | 'warn' | 'paused' | 'approved';
+  window?: string;
+  utilization?: number;
+  resets_at?: number;
+  reason?: string;
+  since?: string;
+  approved_until?: string;
+  manual?: boolean;
+  notified_refs?: string[];
+}
+
+export interface Thresholds {
+  pauseAt: number;
+  warnAt: number;
+}
+
+export interface ControlResult {
+  ok: boolean;
+  output: string;
+}
+
 export interface LocalData {
   generatedAt: string;
   watcher: Watcher;
@@ -37,6 +70,9 @@ export interface LocalData {
   costToday: number;
   processes: ProcessInfo[];
   runs: RunView[];
+  usage: Usage | null;
+  pause: PauseState | null;
+  thresholds: Thresholds;
 }
 
 export interface GhIssue {

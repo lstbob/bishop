@@ -1,7 +1,9 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
+import { LocalService } from './data.service';
 import { RunView } from './models';
 
+const STOPPABLE = new Set(['Working', 'Waiting']);
 const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
 
 @Component({
@@ -15,7 +17,7 @@ const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
           <thead>
             <tr>
               <th>Ref</th><th>Stage</th><th>Node</th><th>PR</th><th>Review / CI</th>
-              <th>Cost</th><th>Last note</th><th>Updated</th>
+              <th>Cost</th><th>Last note</th><th>Updated</th><th>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -29,6 +31,11 @@ const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
                 <td>\${{ r.costUsd | number: '1.2-2' }}</td>
                 <td class="note">{{ r.lastNote }}</td>
                 <td>{{ r.updatedAt }}</td>
+                <td>
+                  @if (stoppable(r)) {
+                    <button type="button" [disabled]="svc.busy()" [attr.aria-label]="'Stop ' + r.ref" (click)="stop(r)">Stop</button>
+                  }
+                </td>
               </tr>
             }
           </tbody>
@@ -41,6 +48,7 @@ const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
   `,
 })
 export class RunsTable {
+  protected readonly svc = inject(LocalService);
   readonly runs = input.required<RunView[]>();
   readonly groups = computed(() =>
     GROUPS.map((name) => ({ name, runs: this.runs().filter((r) => r.group === name) })).filter(
@@ -50,5 +58,13 @@ export class RunsTable {
 
   prUrl(r: RunView): string {
     return `https://github.com/${r.owner}/${r.repo}/pull/${r.pr}`;
+  }
+
+  stoppable(r: RunView): boolean {
+    return STOPPABLE.has(r.group);
+  }
+
+  stop(r: RunView): void {
+    if (confirm(`Stop ${r.ref}? The run keeps its progress and can be retried.`)) this.svc.stopRun(r.ref);
   }
 }

@@ -44,6 +44,23 @@ def commit_tests(f, ctx, subject: str) -> bool:
     return committed
 
 
+def adopt_existing_tests(f, ctx) -> bool:
+    st = ctx.st
+    adopted = False
+    for repo, wt in ctx.writable().items():
+        diff = shell.run(
+            ["git", "-C", str(wt), "diff", "--name-only", f"origin/{st.base or 'main'}...HEAD"], check=False
+        ).stdout.split()
+        tests = [p for p in diff if any_match(p, ctx.project.test_proof.test_globs)]
+        if not tests:
+            continue
+        st.tests_commit[repo] = shell.run(["git", "-C", str(wt), "rev-parse", "HEAD"]).stdout.strip()
+        st.test_files[repo] = sorted(set(st.test_files.get(repo, [])) | set(tests))
+        f._log(st, f"{repo}: {len(tests)} test files are already on the branch")
+        adopted = True
+    return adopted
+
+
 def run(f, ctx) -> str:
     st = ctx.st
     strategy = st.plan.get("test_strategy", "behaviour_change")
@@ -62,7 +79,7 @@ def run(f, ctx) -> str:
         raise Stop("needs_human", "tests: " + result.data.get("summary", ""))
     _revert_non_tests(f, ctx)
     subject = f"Add failing tests for #{st.number}" if strategy == "behaviour_change" else f"Add tests for #{st.number}"
-    if not commit_tests(f, ctx, subject) and not st.tests_commit:
+    if not commit_tests(f, ctx, subject) and not st.tests_commit and not adopt_existing_tests(f, ctx):
         raise Stop("needs_human", "the tests agent produced no tests")
     state.save(st, ctx.rd)
     return "ok"

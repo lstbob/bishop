@@ -169,6 +169,27 @@ For tsqr, each repo owns its e2e suite. The .NET repos use Reqnroll, `tsqr-ui` u
 
 A usage limit of Claude Code is a wait, not a failure. The run stops in the stage `waiting` and saves `resume_after`. `bishop run` sleeps until the reset and runs again, at most 3 times. Use `--no-wait` to stop at once. The watcher skips a waiting run until the reset. If all runs wait, it sleeps until the first reset. `limit_fallback_wait_minutes` (60) sets the wait when the reset time is unknown.
 
+### Pause before the limit
+
+bishop reads the Claude usage windows (5-hour and 7-day) from each agent call. It saves them in `~/.bishop/usage.json`. If the data is older than `usage_probe_minutes` (10), the watcher sends one small Haiku call to read them again.
+
+- At `usage_warn_at` (0.60), bishop sends the notification `usage_warning`.
+- At `usage_pause_at` (0.70), bishop pauses. It makes no new agent calls and sends the notification `usage_pause`. It adds the label `bishop:paused` and a comment to each tagged issue.
+- A paused run keeps its progress. It continues from the step where it stopped.
+
+To continue after a pause:
+
+1. Run `bishop approve`, or use the Approve button in bishop-monitor. The approval lasts until the usage window resets.
+2. Or wait. When the window resets, bishop resumes by itself and comments on each paused issue.
+
+Other commands:
+
+- `bishop usage [--refresh]` shows the usage windows and the pause state.
+- `bishop pause` pauses bishop until `bishop approve`.
+- `bishop stop OWNER/REPO#N` stops one run. The run goes to `needs_human`. Continue it with `bishop run --retry OWNER/REPO#N`.
+
+`max_parallel` must be 1, 2, or 3.
+
 ## Notifications
 
 The `[notify]` table in the main config sets who gets a message. `on` lists the events: `needs_human`, `failed`, `circuit_open`, `daily_budget`, `done`, `waiting_limit`. bishop starts the workflow `.github/workflows/notify.yml` of `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. `command` is an optional shell hook. It gets `BISHOP_NOTIFY_TITLE`, `BISHOP_NOTIFY_BODY` and the body on stdin. bishop does not send the same event for the same run twice in 24 hours. Run `bishop notify-test` to test the setup.
@@ -222,6 +243,7 @@ Add these two secrets to the target repository:
 | `bishop:in-progress` | bishop claimed the issue and works on it. |
 | `bishop:ready` | The PR waits for a human merge. |
 | `bishop:needs-human` | bishop stopped. The issue comment gives the reason. |
+| `bishop:paused` | bishop paused because Claude usage is high. It resumes after an approval or a reset. |
 | `bishop:failed` | An error occurred. The comment gives the stage and the run folder. |
 | `bishop:spec-review` | The spec waits for review. |
 | `bishop:spec-approved` | A human approved the spec. The run continues. |

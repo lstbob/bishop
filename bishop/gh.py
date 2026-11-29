@@ -80,6 +80,7 @@ BISHOP_LABELS = {
     "bishop:failed": ("b60205", "bishop failed; see the run log"),
     "bishop:spec-review": ("c5def5", "bishop waits for a human to approve the specification"),
     "bishop:spec-approved": ("0e8a16", "A human approved the bishop specification"),
+    "bishop:paused": ("fef2c0", "bishop is paused at high Claude usage or by a person"),
 }
 
 
