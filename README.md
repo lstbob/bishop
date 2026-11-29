@@ -1,6 +1,6 @@
 # bishop
 
-bishop is a software factory for any repository. It takes a GitHub issue and makes a pull request (PR) that is specified, tested first, implemented, verified by gates, and reviewed by artificial intelligence (AI). A human merges the PR.
+bishop is a software factory for any repository. It takes a GitHub issue and makes a pull request (PR) that is specified, tested first, implemented, verified by gates, and reviewed by artificial intelligence (AI). If `auto_merge` is on, bishop merges the PR, and with `auto_release` it also releases `develop` into `main` (git flow). Otherwise a human merges the PR.
 
 ## How it works
 

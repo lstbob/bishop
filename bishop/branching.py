@@ -41,7 +41,7 @@ def plan_branch(
 
 
 def companion_branch(kind: str, repo: str, number: int, slug: str) -> str:
-    return f"{kind}/{repo}-{number}-{slug}"
+    return f"{kind}/{number}-{repo}-{slug}"
 
 
 def read_branch(project: Project, has_develop: bool) -> str:

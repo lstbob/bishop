@@ -173,6 +173,7 @@ class Config:
     max_parallel: int
     trigger_label: str
     auto_merge: bool
+    auto_release: bool
     fix_severities: list[str]
     commit_trailer: str
     pr_footer: str
@@ -264,7 +265,7 @@ def e2e_gates(e2e: E2ECfg) -> list[Gate]:
 DEFAULT_TRAILER = "Co-Authored-By: Claude <noreply@anthropic.com>"
 DEFAULT_FOOTER = "🤖 Generated with [Claude Code](https://claude.com/claude-code) · shipped by bishop"
 FACTORY_KEYS = {
-    "workdir", "max_parallel", "trigger_label", "auto_merge",
+    "workdir", "max_parallel", "trigger_label", "auto_merge", "auto_release",
     "fix_severities", "commit_trailer", "pr_footer", "max_cost_usd_per_day",
     "max_consecutive_failures",
 }
@@ -406,6 +407,7 @@ def load_config(path: Path | None) -> Config:
         max_parallel=int(factory.get("max_parallel", 2)),
         trigger_label=factory.get("trigger_label", "bishop"),
         auto_merge=bool(factory.get("auto_merge", False)),
+        auto_release=bool(factory.get("auto_release", False)),
         fix_severities=list(factory.get("fix_severities", ["blocker", "major", "minor"])),
         commit_trailer=factory.get("commit_trailer", DEFAULT_TRAILER),
         pr_footer=factory.get("pr_footer", DEFAULT_FOOTER),
