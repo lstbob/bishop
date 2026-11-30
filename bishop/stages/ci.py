@@ -25,9 +25,14 @@ def run(f, ctx) -> str:
     st, limits = ctx.st, f.cfg.limits
     start = time.time()
     while True:
-        summaries = {
-            repo: gh.checks_summary(gh.pr_checks(st.owner, repo, pr)) for repo, pr in st.prs.items()
-        }
+        summaries = {}
+        for repo, pr in st.prs.items():
+            checks = gh.pr_checks(st.owner, repo, pr)
+            summaries[repo] = gh.checks_summary(checks)
+            links = [c for c in checks if c.get("link")]
+            pick = next((c for c in links if c.get("bucket") == "fail"), links[0] if links else None)
+            if pick:
+                st.ci_url = pick["link"]
         elapsed = time.time() - start
         failed = [repo for repo, s in summaries.items() if s == "fail"]
         if failed:

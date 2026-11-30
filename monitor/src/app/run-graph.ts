@@ -41,6 +41,17 @@ const LABELS: Record<NodeStatus | 'none', string> = {
         <span class="node s-failed">failed</span>
         <span class="node s-none">not reached</span>
       </p>
+      @if (run().prs.length || run().ciUrl) {
+        <p class="links">Links:
+          @for (p of run().prs; track p.repo) {
+            <a [href]="p.url" target="_blank" rel="noopener">{{ p.repo }}#{{ p.number }}</a>{{ ' ' }}
+          }
+          @if (run().ciUrl) { <a [href]="run().ciUrl" target="_blank" rel="noopener">last CI run ↗</a> }
+        </p>
+      }
+      @if (run().stopText) {
+        <details class="stop" open><summary>Full note</summary><div class="stop-text">{{ run().stopText }}</div></details>
+      }
     } @else {
       <p class="muted">The stage graph is not available.</p>
     }
@@ -55,7 +66,8 @@ const LABELS: Record<NodeStatus | 'none', string> = {
     .s-waiting { background: transparent; border: 1px dashed #888; }
     .s-none { background: transparent; color: #888; border-color: #ccc; }
     .arrow { color: #888; }
-    .loops, .legend { margin: 0.4rem 0; font-size: 0.85rem; }
+    .stop-text { white-space: pre-wrap; max-width: 80rem; font-size: 0.85rem; line-height: 1.4; }
+    .loops, .legend, .links { margin: 0.4rem 0; font-size: 0.85rem; }
     .legend .node { display: inline-block; margin-right: 0.4rem; padding: 0 0.4rem; font-size: 0.75rem; }
   `,
 })
