@@ -281,6 +281,12 @@ def cmd_resume(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def _pr_cell(st: state.RunState) -> str:
+    if st.prs:
+        return ",".join(f"#{pr}" if repo == st.repo else f"{repo}#{pr}" for repo, pr in st.prs.items())
+    return f"#{st.pr}" if st.pr else "-"
+
+
 def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
     print(_usage_line(cfg))
     states = state.list_all(cfg.workdir)
@@ -292,7 +298,7 @@ def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
         note = next((h.get("note", "") for h in reversed(st.history) if "note" in h), "")
         rows.append([
             f"{st.owner}/{st.repo}#{st.number}", st.stage,
-            f"#{st.pr}" if st.pr else "-", f"{st.review_round}/{st.ci_round}",
+            _pr_cell(st), f"{st.review_round}/{st.ci_round}",
             f"${st.cost_usd:.2f}", note[:80],
         ])
     print(_table(rows))
