@@ -5,7 +5,7 @@ from bishop import graph, shell
 from bishop.graph import Stop
 from bishop.stages import (
     ci, context, converge, finish, pr, red_check, review, security, spec, spec_gate, spec_lint,
-    tests_first, triage, workspace,
+    sync, tests_first, triage, workspace,
 )
 
 FNS = {
@@ -23,6 +23,7 @@ FNS = {
     "pr": pr.run,
     "ci": ci.run,
     "ci_fix": ci.fix,
+    "sync": sync.run,
     "finish": finish.run,
 }
 

@@ -85,16 +85,19 @@ def run(f, ctx) -> str:
     return "ok"
 
 
-def tamper_step(f, ctx, data: dict) -> None:
+def tamper_step(f, ctx, data: dict) -> list[str]:
     st = ctx.st
+    reverted: list[str] = []
     for repo, wt in ctx.writable().items():
         sha = st.tests_commit.get(repo)
         bad = guards.tampered(wt, sha, st.test_files.get(repo, [])) if sha else []
         if bad:
             guards.restore_tests(wt, sha, bad, lambda m: f._log(st, m))
+            reverted += [f"{repo}/{p}" for p in bad]
     issues = data.get("test_issues") or []
     if issues:
         _repair(f, ctx, issues)
+    return reverted
 
 
 def _repair(f, ctx, issues: list[dict]) -> None:

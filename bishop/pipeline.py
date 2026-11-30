@@ -455,8 +455,18 @@ class Factory:
                 on_result(ref, result)
             return result
 
+        groups: dict[tuple[str, str], list[tuple[str, str, int]]] = {}
+        for ref in refs:
+            groups.setdefault((ref[0], ref[1]), []).append(ref)
+        results: dict[tuple[str, str, int], RunState | None] = {}
+
+        def run_group(group: list[tuple[str, str, int]]) -> None:
+            for ref in group:
+                results[ref] = one(ref)
+
         with ThreadPoolExecutor(max_workers=max(1, self.cfg.max_parallel)) as pool:
-            return list(pool.map(one, refs))
+            list(pool.map(run_group, groups.values()))
+        return [results[r] for r in refs]
 
     def _split_limit_waits(
         self, refs: list[tuple[str, str, int]]
