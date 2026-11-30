@@ -118,7 +118,11 @@ enabled = false
 enabled = false
 
 [project.e2e.repos."tsqr-support-ui"]
-enabled = false
+features_dir = "e2e/features"
+hint = "Playwright with playwright-bdd (Gherkin) in TypeScript in this repo: features in e2e/features, steps in e2e/steps, config playwright.config.ts, script test:e2e = bddgen && playwright test. If the setup does not exist, create it. Tags: @ui and @REQ-n. Base URL from TSQR_SUPPORT_UI_URL. The app calls the API through the gateway."
+api = []
+ui = ["npm ci --no-audit --no-fund", "npx bddgen && npx playwright test --grep @ui"]
+env = { BISHOP_DEPLOY_ENV = "~/dev/tsqr/tsqr-deploy/.env", E2E_UI = "1" }
 
 [project.board]
 number = 4
