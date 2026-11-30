@@ -183,6 +183,7 @@ class Project:
         "*.sln", "*.slnx", "**/*Tests.csproj", "**/*.Tests.csproj", "**/*IntegrationTests.csproj",
         "**/*E2E.csproj", "package.json", "package-lock.json",
     ])
+    review_paths: list[str] = field(default_factory=list)
     spec: SpecCfg = field(default_factory=SpecCfg)
     e2e: E2ECfg = field(default_factory=E2ECfg)
     graph: GraphCfg = field(default_factory=GraphCfg)
@@ -295,7 +296,7 @@ PROJECT_KEYS = {
     "name", "owner", "repos", "context_repos", "context_files", "default_branch",
     "skip_title_prefixes", "forbidden_added_patterns", "gate", "gates", "test_proof", "board",
     "skip_labels", "max_story_points", "max_diff_lines", "preset_extend", "spec", "e2e", "graph",
-    "branching", "develop_branch", "test_support_globs",
+    "branching", "develop_branch", "test_support_globs", "review_paths",
 }
 
 
@@ -364,7 +365,7 @@ def _parse_project(data: dict, base: Path) -> Project:
             "name", "owner", "repos", "context_repos", "default_branch",
             "skip_title_prefixes", "forbidden_added_patterns", "skip_labels",
             "max_story_points", "max_diff_lines", "preset_extend", "branching", "develop_branch",
-            "test_support_globs",
+            "test_support_globs", "review_paths",
         )
         if key in data
     }
