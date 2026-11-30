@@ -170,6 +170,16 @@ For tsqr, each repo owns its e2e suite. The .NET repos use Reqnroll, `tsqr-ui` u
 
 `test_support_globs` lists files such as solution and test project files. The tests-first guard keeps them, and the tamper guard does not lock them.
 
+## Requirements for target repositories
+
+bishop can finish a run only when the target repository meets these requirements:
+
+1. A .NET repo has one solution file (`.sln` or `.slnx`) at the repo root or one level down. The preset gates run `dotnet test` on it. Without it, the gates stop with `bishop: no .sln or .slnx file at the repo root or one level down`.
+2. The CI of the repo can pass for a pull request without help. Set every secret that the workflows need before you queue an issue. For example, if a CI job clones other private repositories, give the job a read token. bishop merges only after CI passes, and a missing secret fails each CI fix round.
+3. Issues in the same repository that change the same files run one at a time. If two runs change the same file, for example the solution file, the second merge fails with a conflict and the run stops with `merge failed`.
+
+The tsqr project keeps a log of the issues that stopped its runs in `tsqr-sdlc/bishop-issues-log`.
+
 ## Git flow
 
 `branching` in the project table is `gitflow` (default) or `trunk`. In the git flow, a feature branch and a bugfix branch start from `develop`. A hotfix branch starts from `main`. A `[Hotfix]` PR tells the reviewer to merge `main` back into `develop`. If `develop` does not exist, bishop uses `main` and logs a warning. In `trunk`, every branch starts from `main`. A separate e2e repo gets the branch `<kind>/<issue repo>-<number>-<slug>`. A PR belongs to bishop when its body has the text `shipped by bishop`.
