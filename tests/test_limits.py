@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from bishop import agent, cli, gh, graph, ledger, pipeline, state, usage
-from bishop.config import Limits, Notify
+from bishop.config import Improve, Limits, Notify
 from bishop.graph import Edge, Graph, Node, Stop
 from bishop.pipeline import Circuit, Ctx, Factory
 from bishop.state import RunState
@@ -17,7 +17,7 @@ def make_factory(workdir, **over):
         workdir=Path(workdir), max_parallel=2, trigger_label="bishop",
         max_cost_usd_per_day=over.get("day", 150.0),
         max_consecutive_failures=over.get("failures", 3),
-        limits=Limits(), notify=Notify(), projects=[SimpleNamespace(owner="o", repos=["r"])],
+        limits=Limits(), notify=Notify(), improve=Improve(), projects=[SimpleNamespace(owner="o", repos=["r"])],
     )
     cfg.agent = SimpleNamespace(claude_bin="claude")
     usage.save_snapshot(cfg.workdir, usage.Snapshot(datetime.now().astimezone().isoformat(), []))

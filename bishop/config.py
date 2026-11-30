@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
@@ -14,7 +15,7 @@ DEFAULT_TIERS = {
 }
 TIER_ROLES = {"implement", "fix", "review", "tests", "security"}
 NOTIFY_EVENTS = {"needs_human", "failed", "circuit_open", "daily_budget", "done", "waiting_limit",
-                 "usage_warning", "usage_pause"}
+                 "usage_warning", "usage_pause", "improve_pr", "improve_merged"}
 
 
 def _default_tiers() -> dict[str, dict[str, str]]:
@@ -62,6 +63,20 @@ class Notify:
     workflow: str = "notify.yml"
     assignee: str = ""
     command: str = ""
+
+
+@dataclass
+class Improve:
+    enabled: bool = False
+    harness_repo: str = ""
+    min_count: int = 3
+    min_refs: int = 2
+    window_days: int = 7
+    max_attempts: int = 2
+    model: str = "opus"
+    fix_model: str = "sonnet"
+    max_diff_lines: int = 400
+    verify: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -191,6 +206,7 @@ class Config:
     notify: Notify = field(default_factory=Notify)
     max_cost_usd_per_day: float = 150.0
     max_consecutive_failures: int = 3
+    improve: Improve = field(default_factory=Improve)
 
     def project_for(self, owner: str, repo: str) -> Project:
         for project in self.projects:
@@ -387,7 +403,7 @@ def _find_config() -> Path:
 def load_config(path: Path | None) -> Config:
     path = (path or _find_config()).expanduser().resolve()
     data = _read(path)
-    _check_keys("top-level", data, {"include", "factory", "models", "limits", "agent", "project", "notify"})
+    _check_keys("top-level", data, {"include", "factory", "models", "limits", "agent", "project", "notify", "improve"})
 
     factory = dict(data.get("factory", {}))
     _check_keys("factory", factory, FACTORY_KEYS)
@@ -402,6 +418,18 @@ def load_config(path: Path | None) -> Config:
     bad = [e for e in notify.on if e not in NOTIFY_EVENTS]
     if bad:
         raise ValueError(f"unknown config value notify.on = {bad!r}")
+
+    improve = _fill("improve", Improve, dict(data.get("improve", {})))
+    if improve.min_count < 2:
+        raise ValueError("improve: min_count must be 2 or more")
+    if improve.min_refs < 1:
+        raise ValueError("improve: min_refs must be 1 or more")
+    if improve.window_days < 1:
+        raise ValueError("improve: window_days must be 1 or more")
+    if improve.max_attempts < 1:
+        raise ValueError("improve: max_attempts must be 1 or more")
+    if improve.enabled and not re.match(r"^[^/\s]+/[^/\s]+$", improve.harness_repo):
+        raise ValueError("improve: harness_repo must be OWNER/REPO when improve is enabled")
 
     projects = [_parse_project(p, path.parent) for p in data.get("project", [])]
     for rel in data.get("include", []):
@@ -429,4 +457,5 @@ def load_config(path: Path | None) -> Config:
         notify=notify,
         max_cost_usd_per_day=float(factory.get("max_cost_usd_per_day", 150.0)),
         max_consecutive_failures=int(factory.get("max_consecutive_failures", 3)),
+        improve=improve,
     )
