@@ -8,7 +8,7 @@ import { mapRun, sortRuns } from './mapRun.mjs';
 
 const run = promisify(execFile);
 const TOML_PY = "import tomllib,json,sys; print(json.dumps(tomllib.load(open(sys.argv[1],'rb'))))";
-const BISHOP_DIR = process.env.BISHOP_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+export const BISHOP_DIR = process.env.BISHOP_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const GH_TTL_MS = 60_000;
 const GH_CONCURRENCY = 4;
 

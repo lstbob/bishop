@@ -1,7 +1,8 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { LocalService } from './data.service';
-import { RunView } from './models';
+import { RunView, StageGraph } from './models';
+import { RunGraph } from './run-graph';
 
 const STOPPABLE = new Set(['Working', 'Waiting']);
 const RESUMABLE = new Set(['Needs human', 'Failed']);
@@ -9,7 +10,7 @@ const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
 
 @Component({
   selector: 'app-runs-table',
-  imports: [DecimalPipe],
+  imports: [DecimalPipe, RunGraph],
   template: `
     @for (g of groups(); track g.name) {
       <h3>{{ g.name }} <span class="count">{{ g.runs.length }}</span></h3>
@@ -17,13 +18,16 @@ const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
         <table>
           <thead>
             <tr>
-              <th>Ref</th><th>Stage</th><th>Node</th><th>PR</th><th>Review / CI</th>
+              <th></th><th>Ref</th><th>Stage</th><th>Node</th><th>PR</th><th>Review / CI</th>
               <th>Cost</th><th>Last note</th><th>Updated</th><th>Action</th>
             </tr>
           </thead>
           <tbody>
             @for (r of g.runs; track r.ref) {
               <tr>
+                <td>
+                  <button type="button" class="expand" [attr.aria-expanded]="isOpen(r.ref)" [attr.aria-label]="(isOpen(r.ref) ? 'Hide stages of ' : 'Show stages of ') + r.ref" (click)="toggle(r.ref)">{{ isOpen(r.ref) ? '▾' : '▸' }}</button>
+                </td>
                 <td><a [href]="r.issueUrl" target="_blank" rel="noopener">{{ r.ref }}</a></td>
                 <td>{{ r.stage }}</td>
                 <td>{{ r.node }}</td>
@@ -41,6 +45,9 @@ const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
                   }
                 </td>
               </tr>
+              @if (isOpen(r.ref)) {
+                <tr class="graph-row"><td colspan="10"><app-run-graph [run]="r" [graph]="graph()" /></td></tr>
+              }
             }
           </tbody>
         </table>
@@ -54,11 +61,23 @@ const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
 export class RunsTable {
   protected readonly svc = inject(LocalService);
   readonly runs = input.required<RunView[]>();
+  readonly graph = input.required<StageGraph>();
+  readonly expanded = signal<Set<string>>(new Set());
   readonly groups = computed(() =>
     GROUPS.map((name) => ({ name, runs: this.runs().filter((r) => r.group === name) })).filter(
       (g) => g.runs.length > 0,
     ),
   );
+
+  toggle(ref: string): void {
+    const next = new Set(this.expanded());
+    if (!next.delete(ref)) next.add(ref);
+    this.expanded.set(next);
+  }
+
+  isOpen(ref: string): boolean {
+    return this.expanded().has(ref);
+  }
 
   prUrl(r: RunView): string {
     return `https://github.com/${r.owner}/${r.repo}/pull/${r.pr}`;

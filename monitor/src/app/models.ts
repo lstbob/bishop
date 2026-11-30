@@ -1,3 +1,22 @@
+export type NodeStatus = 'passed' | 'running' | 'slow' | 'failed' | 'waiting';
+
+export interface NodeState {
+  status: NodeStatus;
+  visits: number;
+  seconds: number;
+}
+
+export interface GraphLoop {
+  from: string;
+  to: string;
+  label: string;
+}
+
+export interface StageGraph {
+  nodes: string[];
+  loops: GraphLoop[];
+}
+
 export interface RunView {
   ref: string;
   owner: string;
@@ -15,6 +34,7 @@ export interface RunView {
   updatedAt: string | null;
   resumeAfter: string | null;
   issueUrl: string;
+  nodes: Record<string, NodeState>;
 }
 
 export interface Watcher {
@@ -73,6 +93,7 @@ export interface LocalData {
   usage: Usage | null;
   pause: PauseState | null;
   thresholds: Thresholds;
+  graph: StageGraph;
 }
 
 export interface GhIssue {

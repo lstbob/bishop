@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapRun, groupOf, sortRuns } from './mapRun.mjs';
+import { mapRun, groupOf, sortRuns, nodeStates } from './mapRun.mjs';
 
 const sample = {
   owner: 'lstbob',
@@ -61,4 +61,50 @@ test('sortRuns orders by group then updatedAt desc', () => {
   const b = mapRun({ ...sample, number: 2, stage: 'triaged', history: [{ at: '2026-01-01' }] });
   const c = mapRun({ ...sample, number: 3, stage: 'triaged', history: [{ at: '2026-02-01' }] });
   assert.deepEqual(sortRuns([a, b, c]).map((r) => r.number), [3, 2, 1]);
+});
+
+const NOW = new Date('2026-11-01T14:00:00Z');
+
+test('nodeStates marks passed nodes and counts visits', () => {
+  const st = {
+    started_at: '2026-11-01T10:00:00Z',
+    stage: 'done',
+    history: [
+      { at: '2026-11-01T10:10:00Z', node: 'triage' },
+      { at: '2026-11-01T10:20:00Z', node: 'converge' },
+      { at: '2026-11-01T10:30:00Z', stage: 'x' },
+      { at: '2026-11-01T10:40:00Z', node: 'converge' },
+    ],
+  };
+  const n = nodeStates(st, NOW);
+  assert.equal(n.triage.status, 'passed');
+  assert.equal(n.triage.visits, 1);
+  assert.equal(n.triage.seconds, 600);
+  assert.equal(n.converge.visits, 2);
+  assert.equal(n.converge.seconds, 1200);
+  assert.equal(n.review, undefined);
+});
+
+test('nodeStates marks a Working node running or slow', () => {
+  const base = { started_at: '2026-11-01T10:00:00Z', stage: 'converging', node: 'converge' };
+  const run = nodeStates({ ...base, history: [{ at: '2026-11-01T13:55:00Z', node: 'spec' }] }, NOW);
+  assert.equal(run.converge.status, 'running');
+  assert.equal(run.converge.seconds, 300);
+  const slow = nodeStates({ ...base, history: [{ at: '2026-11-01T12:00:00Z', node: 'spec' }] }, NOW);
+  assert.equal(slow.converge.status, 'slow');
+});
+
+test('nodeStates marks the current node failed when a human is needed', () => {
+  const n = nodeStates({ started_at: '2026-11-01T10:00:00Z', stage: 'needs_human', node: 'review', history: [] }, NOW);
+  assert.equal(n.review.status, 'failed');
+});
+
+test('nodeStates marks the current node waiting', () => {
+  const n = nodeStates({ started_at: '2026-11-01T10:00:00Z', stage: 'waiting', node: 'spec_gate', history: [] }, NOW);
+  assert.equal(n.spec_gate.status, 'waiting');
+});
+
+test('nodeStates ignores node END', () => {
+  const n = nodeStates({ started_at: '2026-11-01T10:00:00Z', stage: 'done', node: 'END', history: [] }, NOW);
+  assert.deepEqual(n, {});
 });
