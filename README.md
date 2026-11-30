@@ -212,7 +212,7 @@ Other commands:
 
 ## Notifications
 
-The `[notify]` table in the main config sets who gets a message. `on` lists the events: `needs_human`, `failed`, `circuit_open`, `daily_budget`, `done`, `waiting_limit`. bishop starts the workflow `.github/workflows/notify.yml` of `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. `command` is an optional shell hook. It gets `BISHOP_NOTIFY_TITLE`, `BISHOP_NOTIFY_BODY` and the body on stdin. bishop does not send the same event for the same run twice in 24 hours. Run `bishop notify-test` to test the setup.
+The `[notify]` table in the main config sets who gets a message. `on` lists the events: `needs_human`, `failed`, `circuit_open`, `daily_budget`, `done`, `waiting_limit`, `improve_pr`, `improve_merged`. bishop starts the workflow `.github/workflows/notify.yml` of `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. `command` is an optional shell hook. It gets `BISHOP_NOTIFY_TITLE`, `BISHOP_NOTIFY_BODY` and the body on stdin. bishop does not send the same event for the same run twice in 24 hours. Run `bishop notify-test` to test the setup.
 
 The `[project.graph]` table changes the graph. The example skips the spec gate and adds a license check after converge.
 
@@ -221,6 +221,41 @@ The `[project.graph]` table changes the graph. The example skips the spec gate a
 skip = ["spec_gate"]
 extra = [{ after = "converge", name = "license-check", run = ["..."] }]
 ```
+
+## Self-improvement
+
+bishop learns from failures that repeat. It records each `needs_human` or `failed` stop in `failures.jsonl` in the workdir, with a signature. The signature ignores numbers, issue references, commit hashes, and paths, so the same failure in different issues gets the same signature. A stop by a person and a usage pause are not recorded.
+
+When one signature repeats `min_count` times in `min_refs` or more issues within `window_days`, the watcher does these steps:
+
+1. A read-only agent reads the run folders, the harness repo, and the project repos. It finds the root cause and decides if one change in one repo prevents the failure.
+2. If yes, bishop creates an issue with the label `bishop:improve` in that repo, and a `bugfix/<issue>-<slug>` branch from `develop`.
+3. A fix agent makes the change. bishop checks the diff size and runs the `verify` commands of that repo. If they fail, the agent gets one more try.
+4. bishop commits, pushes, and opens the PR. Without `verify` commands, the PR is a draft. bishop never merges these PRs.
+5. bishop sends `improve_pr` when it opens the PR and `improve_merged` when a person merges it. Add both events to `[notify] on` to get an email.
+
+If the diagnosis finds no safe fix, bishop records `no_fix` and does not try again within the window. After a merged or closed PR, only new failures count. bishop tries `max_attempts` times for each signature.
+
+A fix never weakens a test, a gate, a review, a limit, or a security check.
+
+```toml
+[improve]
+enabled = true
+harness_repo = "lstbob/bishop"
+min_count = 3
+min_refs = 2
+window_days = 7
+max_attempts = 2
+model = "opus"
+fix_model = "sonnet"
+max_diff_lines = 400
+verify = { "lstbob/bishop" = ["python3 -m unittest discover -s tests -q"] }
+```
+
+Commands:
+
+- `bishop failures` lists the repeated failures and their improvement state.
+- `bishop improve --dry-run` shows the groups that are due. `bishop improve` runs the next one now. `--sig PREFIX` selects one group, and `--force` also selects a group that is not due.
 
 ## Limits
 

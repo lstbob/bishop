@@ -82,6 +82,7 @@ BISHOP_LABELS = {
     "bishop:spec-approved": ("0e8a16", "A human approved the bishop specification"),
     "bishop:paused": ("fef2c0", "bishop is paused at high Claude usage or by a person"),
     "bishop:approve": ("0e8a16", "Add this label to let a paused bishop continue"),
+    "bishop:improve": ("1d76db", "bishop opened this to stop a repeated failure"),
 }
 
 
@@ -277,3 +278,7 @@ def issue_comments(owner: str, repo: str, number: int) -> list[dict]:
 def issue_labels(owner: str, repo: str, number: int) -> list[str]:
     out = _gh(["issue", "view", str(number), "-R", f"{owner}/{repo}", "--json", "labels"])
     return [label["name"] for label in json.loads(out).get("labels", [])]
+
+
+def pr_state(owner: str, repo: str, pr: int) -> str:
+    return _gh(["pr", "view", str(pr), "-R", f"{owner}/{repo}", "--json", "state", "-q", ".state"]).strip()

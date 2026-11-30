@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from bishop import agent, gh, gitops, graph, ledger, notify, prompts, shell, state, usage, values
+from bishop import agent, gh, gitops, graph, improve, ledger, notify, prompts, shell, state, usage, values
 from bishop.config import Config, E2ECfg, Project, e2e_for
 from bishop.graph import Stop
 from bishop.state import RunState
@@ -220,10 +220,18 @@ class Factory:
         )
         notify.send(self.cfg, event, title, body, self._log_plain, self.now())
 
+    def _record_failure(self, st: RunState, stage: str, reason: str, rd: Path, detail: str = "") -> None:
+        try:
+            improve.record_stop(self.cfg.workdir, st, stage, reason, rd, self.now(), detail=detail)
+        except Exception as exc:
+            self._log(st, f"failure record failed: {exc}")
+
     def _handle_stop(self, ctx: Ctx, stop: Stop) -> None:
         st, rd = ctx.st, ctx.rd
         st.advance(stop.stage, stop.reason)
         self._log(st, f"stopped ({stop.stage}): {stop.reason}")
+        if not ctx.spec_only:
+            self._record_failure(st, stop.stage, stop.reason, rd)
         if stop.reason == STOPPED_BY_USER:
             self._finish_user_stop(st, rd, ctx.spec_only)
             return
@@ -295,6 +303,11 @@ class Factory:
         where = st.node or "triage"
         st.advance("failed", f"{type(exc).__name__}: {exc}"[:500])
         self._log(st, f"failed at {where}: {type(exc).__name__}")
+        if not ctx.spec_only:
+            self._record_failure(
+                st, "failed", f"{type(exc).__name__} at node {where}: {shell.tail(str(exc), 3)}", rd,
+                detail=str(exc),
+            )
         if not ctx.spec_only:
             self.notify_run(ctx, "failed", "failed", f"{type(exc).__name__} at node {where}", shell.tail(str(exc), 30))
         try:
@@ -621,8 +634,10 @@ class Factory:
                     if circuit.tripped or live.tripped:
                         if not circuit.tripped:
                             circuit = live
+                        improve.tick(self)
                         self._open_circuit(circuit)
                         return False
+                improve.tick(self)
                 if once:
                     return True
                 time.sleep(interval)

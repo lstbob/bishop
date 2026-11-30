@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import signal
@@ -10,7 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from bishop import detect, gh, gitops, graph, initcmd, ledger, pipeline, proposals, speclint, state, stages, usage
+from bishop import detect, gh, gitops, graph, improve, initcmd, ledger, pipeline, proposals, speclint, state, stages, usage
 from bishop.config import Config, load_config
 from bishop.shell import CommandError, run
 
@@ -88,6 +89,48 @@ def _wait_for_limits(factory, refs, results, args, sleep=time.sleep) -> list:
 def cmd_watch(cfg: Config, args: argparse.Namespace) -> int:
     ok = pipeline.Factory(cfg).watch(args.interval, args.once, args.complexity, args.reset_circuit)
     return 0 if ok else 3
+
+
+def _group_table(cfg: Config, found: list) -> str:
+    records = improve.load_improvements(cfg.workdir)
+    rows = [["SIG", "COUNT", "ISSUES", "NODE", "IMPROVE", "REASON"]]
+    for g in found:
+        rows.append([
+            g.sig[:10], str(len(g.entries)), str(len(g.refs)), g.entries[-1].get("node", ""),
+            records.get(g.sig, {}).get("status", "-"), g.reason[:60],
+        ])
+    return _table(rows)
+
+
+def cmd_failures(cfg: Config, args: argparse.Namespace) -> int:
+    found = improve.groups(cfg.workdir, datetime.now().astimezone(), cfg.improve.window_days)
+    if not found:
+        print(f"no failures in the last {cfg.improve.window_days} days")
+        return 0
+    print(_group_table(cfg, found))
+    return 0
+
+
+def cmd_improve(cfg: Config, args: argparse.Namespace) -> int:
+    if not cfg.improve.harness_repo:
+        print("improve.harness_repo is not set")
+        return 2
+    now = datetime.now().astimezone()
+    selected = improve.due(cfg, now)
+    if args.sig:
+        pool = improve.groups(cfg.workdir, now, cfg.improve.window_days) if args.force else selected
+        selected = [g for g in pool if g.sig.startswith(args.sig)]
+        if not selected:
+            print("no group matches")
+            return 1
+    if args.dry_run:
+        print(_group_table(cfg, selected))
+        return 0
+    factory = pipeline.Factory(cfg)
+    improve.check_prs(factory)
+    record = improve.run_one(factory, selected[0]) if selected else None
+    print(json.dumps(record, indent=2) if record else "nothing to do")
+    return 0
 
 
 def cmd_cost(cfg: Config, args: argparse.Namespace) -> int:
@@ -458,6 +501,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("ref", metavar="REF")
     p = sub.add_parser("resume", help="queue a stopped or failed run again from its last step")
     p.add_argument("ref", metavar="REF")
+    sub.add_parser("failures", help="list repeated failures")
+    p = sub.add_parser("improve", help="open a fix PR for a repeated failure now")
+    p.add_argument("--dry-run", action="store_true", help="show the groups that are due")
+    p.add_argument("--sig", default="", help="select the group with this signature prefix")
+    p.add_argument("--force", action="store_true", help="with --sig, also select a group that is not due")
     sub.add_parser("cost", help="show the spent budget from the ledger")
     sub.add_parser("status", help="show all run states")
     sub.add_parser("labels", help="create the bishop labels in every repo")
@@ -476,7 +524,7 @@ COMMANDS = {
     "labels": cmd_labels, "clean": cmd_clean, "propose-tests": cmd_propose_tests,
     "spec": cmd_spec, "graph": cmd_graph, "cost": cmd_cost, "notify-test": cmd_notify_test,
     "usage": cmd_usage, "pause": cmd_pause, "approve": cmd_approve, "stop": cmd_stop,
-    "resume": cmd_resume,
+    "resume": cmd_resume, "failures": cmd_failures, "improve": cmd_improve,
 }
 
 
