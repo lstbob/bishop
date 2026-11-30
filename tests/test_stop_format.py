@@ -1,0 +1,174 @@
+import subprocess
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from bishop import gh, gitops, notify, pipeline
+from bishop.stages import ci
+from bishop.state import RunState
+from tests.test_sync import Env
+
+SENTENCE_INPUT = (
+    "The agent finished the first part of the work. "
+    "It then found that the second part needs a decision from a person because the two services disagree about the contract. "
+    "More detail follows here."
+)
+NO_END_INPUT = (
+    "the agent found that the second part needs a decision from a person because the two services "
+    "disagree about the contract and it cannot choose a side without more input from the owner"
+)
+
+
+def factory(**cfg):
+    base = dict(
+        workdir=Path("/w"), commit_trailer="Co-Authored-By: t", pr_footer="shipped by bishop",
+        trigger_label="bishop",
+    )
+    base.update(cfg)
+    return pipeline.Factory(SimpleNamespace(**base), log=lambda m: None)
+
+
+class ShortReasonTests(unittest.TestCase):
+    def test_short_text_unchanged(self):
+        self.assertEqual(notify.short_reason("one  short\n text"), "one short text")
+
+    def test_cut_at_sentence_end(self):
+        self.assertEqual(notify.short_reason(SENTENCE_INPUT), "The agent finished the first part of the work.")
+
+    def test_cut_at_space(self):
+        self.assertEqual(
+            notify.short_reason(NO_END_INPUT),
+            "the agent found that the second part needs a decision from a person because the two services "
+            "disagree about the contract and it cannot choose a side without…",
+        )
+
+
+class RenderBodyTests(unittest.TestCase):
+    def render(self, **kw):
+        return notify.render_body(
+            now=datetime(2026, 11, 28, 20, 0), ref="o/r#1", issue_url="", prs=[], why="w", detail="",
+            run_folder="/rd", cost=1.0, next="n", **kw,
+        )
+
+    def test_with_links_and_text(self):
+        body = self.render(links=["[a](u)", "[b](v)"], text="full", where="node `x`")
+        self.assertIn("**Links:** [a](u) · [b](v)", body)
+        self.assertIn("<details>", body)
+        self.assertIn("full", body)
+        self.assertIn("node `x`", body)
+
+    def test_without_links_and_text(self):
+        body = self.render()
+        self.assertNotIn("**Links:**", body)
+        self.assertNotIn("<details>", body)
+
+
+class HandleStopTests(unittest.TestCase):
+    def test_long_reason(self):
+        f = factory()
+        st = RunState("o", "r", 1)
+        st.node = "converge"
+        ctx = SimpleNamespace(st=st, rd=Path("/rd"), spec_only=False, issue=None)
+        with mock.patch.object(f, "notify_run") as notify_run, \
+                mock.patch.object(f, "_push_wip"), \
+                mock.patch.object(f, "_record_failure"), \
+                mock.patch.object(pipeline.gh, "comment") as comment, \
+                mock.patch.object(pipeline.gh, "edit_labels"), \
+                mock.patch.object(pipeline.state, "save"):
+            f._handle_stop(ctx, pipeline.Stop("needs_human", SENTENCE_INPUT))
+        short = "The agent finished the first part of the work."
+        self.assertEqual(st.history[-1]["note"], short)
+        self.assertEqual(st.stop_text, SENTENCE_INPUT)
+        self.assertEqual(notify_run.call_args.args[3], short)
+        body = comment.call_args.args[3]
+        self.assertIn(f"**Reason:** {short}", body)
+        self.assertIn("<details>", body)
+        self.assertIn(SENTENCE_INPUT, body)
+
+    def test_short_reason_has_no_details(self):
+        f = factory()
+        st = RunState("o", "r", 1)
+        ctx = SimpleNamespace(st=st, rd=Path("/rd"), spec_only=False, issue=None)
+        with mock.patch.object(f, "notify_run"), mock.patch.object(f, "_push_wip"), \
+                mock.patch.object(f, "_record_failure"), \
+                mock.patch.object(pipeline.gh, "comment") as comment, \
+                mock.patch.object(pipeline.gh, "edit_labels"), mock.patch.object(pipeline.state, "save"):
+            f._handle_stop(ctx, pipeline.Stop("needs_human", "short"))
+        self.assertEqual(st.stop_text, "")
+        self.assertNotIn("<details>", comment.call_args.args[3])
+
+
+class PushWipTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.env = Env(self.tmp.name)
+        self.env.feature_commit()
+
+    def ctx(self):
+        ctx = self.env.ctx()
+        ctx.st.prs = {}
+        ctx.st.node = "converge"
+        ctx.issue = SimpleNamespace(title="Do it")
+        return ctx
+
+    def test_creates_draft_pr(self):
+        f = factory()
+        ctx = self.ctx()
+        with mock.patch.object(gh, "create_pr", return_value=9) as create, \
+                mock.patch.object(gh, "edit_labels") as labels, \
+                mock.patch.object(gitops, "push") as push:
+            f._push_wip(ctx)
+        self.assertTrue(create.call_args.kwargs["draft"])
+        self.assertEqual(create.call_args.args[4], "[WIP] Do it")
+        push.assert_called_once()
+        labels.assert_called_once_with("o", "r", 9, ["bishop:needs-human"], [])
+        self.assertEqual(ctx.st.prs, {"r": 9})
+
+    def test_commits_uncommitted_work(self):
+        f = factory()
+        ctx = self.ctx()
+        (self.env.wt / "c.txt").write_text("c\n")
+        with mock.patch.object(gh, "create_pr", return_value=9), mock.patch.object(gh, "edit_labels"), \
+                mock.patch.object(gitops, "push"), \
+                mock.patch.object(gitops, "commit_all", wraps=gitops.commit_all) as commit:
+            with mock.patch.dict("os.environ", {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                                                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}):
+                f._push_wip(ctx)
+        self.assertEqual(commit.call_args.args[1], "WIP: stopped at converge")
+
+    def test_existing_pr_does_nothing(self):
+        f = factory()
+        ctx = self.ctx()
+        ctx.st.prs = {"r": 5}
+        with mock.patch.object(gh, "create_pr") as create, mock.patch.object(gitops, "push") as push:
+            f._push_wip(ctx)
+        create.assert_not_called()
+        push.assert_not_called()
+
+    def test_never_raises(self):
+        f = factory()
+        ctx = self.ctx()
+        with mock.patch.object(gitops, "push", side_effect=RuntimeError("boom")):
+            f._push_wip(ctx)
+        self.assertEqual(ctx.st.prs, {})
+
+
+class CiUrlTests(unittest.TestCase):
+    def test_picks_failed_link(self):
+        st = RunState("o", "r", 1)
+        st.prs = {"r": 4}
+        ctx = SimpleNamespace(st=st)
+        f = SimpleNamespace(cfg=SimpleNamespace(limits=SimpleNamespace(max_ci_rounds=3)))
+        checks = [{"bucket": "pass", "link": "L1"}, {"bucket": "fail", "link": "L2"}]
+        with mock.patch.object(gh, "pr_checks", return_value=checks), \
+                mock.patch.object(ci.time, "sleep"):
+            self.assertEqual(ci.run(f, ctx), "failed")
+        self.assertEqual(st.ci_url, "L2")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -64,6 +64,8 @@ class RunState:
     detail: str = ""
     security_reviews: list = field(default_factory=list)
     findings_kind: str = "review"
+    stop_text: str = ""
+    ci_url: str = ""
 
     def advance(self, stage: str, note: str = "") -> None:
         self.stage = stage

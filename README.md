@@ -228,6 +228,8 @@ Other commands:
 
 The `[notify]` table in the main config sets who gets a message. `on` lists the events: `needs_human`, `failed`, `circuit_open`, `daily_budget`, `done`, `waiting_limit`, `improve_pr`, `improve_merged`. bishop starts the workflow `.github/workflows/notify.yml` of `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. `command` is an optional shell hook. It gets `BISHOP_NOTIFY_TITLE`, `BISHOP_NOTIFY_BODY` and the body on stdin. bishop does not send the same event for the same run twice in 24 hours. Run `bishop notify-test` to test the setup.
 
+A stop reason is one short line. The full text of the agent goes into a folded `Full text` block in the issue comment and in the alert. The comment links the PRs and the last CI run. If a run stops before it has a PR, bishop commits the work so far, pushes the branch, and opens a draft PR with the label `bishop:needs-human`.
+
 The `[project.graph]` table changes the graph. The example skips the spec gate and adds a license check after converge.
 
 ```toml

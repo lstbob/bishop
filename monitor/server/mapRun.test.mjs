@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapRun, groupOf, sortRuns, nodeStates } from './mapRun.mjs';
+import { mapRun, groupOf, sortRuns, nodeStates, shortReason } from './mapRun.mjs';
 
 const sample = {
   owner: 'lstbob',
@@ -107,4 +107,50 @@ test('nodeStates marks the current node waiting', () => {
 test('nodeStates ignores node END', () => {
   const n = nodeStates({ started_at: '2026-11-01T10:00:00Z', stage: 'done', node: 'END', history: [] }, NOW);
   assert.deepEqual(n, {});
+});
+
+const SENTENCE_INPUT =
+  'The agent finished the first part of the work. ' +
+  'It then found that the second part needs a decision from a person because the two services disagree about the contract. ' +
+  'More detail follows here.';
+const NO_END_INPUT =
+  'the agent found that the second part needs a decision from a person because the two services disagree about the contract and it cannot choose a side without more input from the owner';
+
+test('shortReason keeps a short text', () => {
+  assert.equal(shortReason('one  short\n text'), 'one short text');
+});
+
+test('shortReason cuts a long text at a sentence end', () => {
+  assert.equal(shortReason(SENTENCE_INPUT), 'The agent finished the first part of the work.');
+});
+
+test('shortReason cuts a long text without a sentence end at a space', () => {
+  assert.equal(
+    shortReason(NO_END_INPUT),
+    'the agent found that the second part needs a decision from a person because the two services disagree about the contract and it cannot choose a side without…',
+  );
+});
+
+test('mapRun maps prs, ciUrl and stopText', () => {
+  const v = mapRun({ ...sample, prs: { tsqr: 12, e2e: 3 }, ci_url: 'https://ci/1', stop_text: 'full text' });
+  assert.deepEqual(v.prs, [
+    { repo: 'tsqr', number: 12, url: 'https://github.com/lstbob/tsqr/pull/12' },
+    { repo: 'e2e', number: 3, url: 'https://github.com/lstbob/e2e/pull/3' },
+  ]);
+  assert.equal(v.ciUrl, 'https://ci/1');
+  assert.equal(v.stopText, 'full text');
+});
+
+test('mapRun defaults prs, ciUrl and stopText', () => {
+  const v = mapRun(sample);
+  assert.deepEqual(v.prs, []);
+  assert.equal(v.ciUrl, null);
+  assert.equal(v.stopText, null);
+});
+
+test('mapRun uses a long old note as stopText', () => {
+  const long = SENTENCE_INPUT;
+  const v = mapRun({ ...sample, history: [{ at: '2026-11-01T10:00:00Z', node: 'plan', note: long }] });
+  assert.equal(v.stopText, long);
+  assert.equal(v.lastNote, 'The agent finished the first part of the work.');
 });

@@ -11,6 +11,16 @@ export function groupOf(stage) {
 
 export const SLOW_MINUTES = { default: 15, spec: 20, tests_first: 30, converge: 60, review: 20, security_review: 20, ci: 40, ci_fix: 30 };
 
+export function shortReason(text, limit = 160) {
+  const flat = String(text).split(/\s+/).filter(Boolean).join(' ');
+  if (flat.length <= limit) return flat;
+  const end = flat.indexOf('. ');
+  if (end !== -1 && end + 1 <= limit) return flat.slice(0, end + 1);
+  let cut = flat.lastIndexOf(' ', limit - 2);
+  if (cut <= 0) cut = limit - 1;
+  return flat.slice(0, cut) + '…';
+}
+
 const seconds = (from, to) => (from && to ? (new Date(to) - new Date(from)) / 1000 : 0);
 
 export function nodeStates(state, now = new Date()) {
@@ -52,6 +62,8 @@ export function mapRun(state, now = new Date()) {
   const owner = state.owner;
   const repo = state.repo;
   const number = state.number;
+  const note = withNote.length ? withNote[withNote.length - 1].note : null;
+  const stopText = state.stop_text || (note && note.length > 160 ? note : null);
   return {
     ref: `${owner}/${repo}#${number}`,
     owner,
@@ -65,7 +77,14 @@ export function mapRun(state, now = new Date()) {
     reviewRound: state.review_round ?? 0,
     ciRound: state.ci_round ?? 0,
     costUsd: state.cost_usd ?? 0,
-    lastNote: withNote.length ? withNote[withNote.length - 1].note : null,
+    lastNote: note === null ? null : shortReason(note),
+    stopText,
+    ciUrl: state.ci_url || null,
+    prs: Object.entries(state.prs || {}).map(([prRepo, prNumber]) => ({
+      repo: prRepo,
+      number: prNumber,
+      url: `https://github.com/${owner}/${prRepo}/pull/${prNumber}`,
+    })),
     updatedAt: last?.at ?? state.started_at ?? null,
     resumeAfter: state.resume_after ?? null,
     issueUrl: `https://github.com/${owner}/${repo}/issues/${number}`,

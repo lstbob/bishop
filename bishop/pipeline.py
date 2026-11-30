@@ -209,9 +209,45 @@ class Factory:
             now=self.now(), ref=ref, issue_url=ctx.issue.url if ctx.issue else "",
             prs=[f"{repo}#{pr}" for repo, pr in st.prs.items()], why=reason,
             detail=detail or st.detail, run_folder=str(ctx.rd), cost=st.cost_usd,
-            next=notify.next_step(title_stage, ref),
+            next=notify.next_step(title_stage, ref), links=self._links(ctx), text=st.stop_text,
+            where=f"node `{st.node}` · stage `{st.stage}`",
         )
         notify.send(self.cfg, event, notify.stop_title(ref, title_stage, reason), body, self._log_plain, self.now())
+
+    def _links(self, ctx: Ctx) -> list[str]:
+        st = ctx.st
+        links = [f"[{repo}#{pr}](https://github.com/{st.owner}/{repo}/pull/{pr})" for repo, pr in st.prs.items()]
+        if st.ci_url:
+            links.append(f"[last CI run]({st.ci_url})")
+        return links
+
+    def _push_wip(self, ctx: Ctx) -> None:
+        st = ctx.st
+        try:
+            short = st.history[-1].get("note", "") if st.history else ""
+            if st.prs:
+                return
+            for repo, wt in ctx.writable().items():
+                if not wt.exists():
+                    continue
+                base = ctx.base_for(repo)
+                if gitops.has_changes(wt):
+                    gitops.commit_all(wt, f"WIP: stopped at {st.node or 'unknown'}", short, self.cfg.commit_trailer)
+                ahead = shell.run(["git", "-C", str(wt), "rev-list", "--count", f"origin/{base}..HEAD"]).stdout
+                if int(ahead.strip() or 0) == 0:
+                    continue
+                branch = ctx.branch_for(repo)
+                gitops.push(wt, branch)
+                title = ctx.issue.title if ctx.issue else f"{st.repo}#{st.number}"
+                body = (
+                    "bishop stopped this run before the review. The branch holds the work so far.\n\n"
+                    f"Related: {st.owner}/{st.repo}#{st.number}\n\n**Reason:** {short}\n\n" + self.cfg.pr_footer
+                )
+                pr = gh.create_pr(st.owner, repo, branch, base, f"[WIP] {title}", body, draft=True)
+                st.prs[repo] = pr
+                gh.edit_labels(st.owner, repo, pr, ["bishop:needs-human"], [])
+        except Exception as exc:
+            self._log(st, f"WIP push failed: {exc}")
 
     def notify_factory(self, event: str, title: str, why: str, next_step: str, detail: str = "") -> None:
         body = notify.render_body(
@@ -228,24 +264,29 @@ class Factory:
 
     def _handle_stop(self, ctx: Ctx, stop: Stop) -> None:
         st, rd = ctx.st, ctx.rd
-        st.advance(stop.stage, stop.reason)
-        self._log(st, f"stopped ({stop.stage}): {stop.reason}")
+        full = stop.reason
+        short = notify.short_reason(full)
+        st.stop_text = full if short != full else ""
+        st.advance(stop.stage, short)
+        self._log(st, f"stopped ({stop.stage}): {short}")
         if not ctx.spec_only:
-            self._record_failure(st, stop.stage, stop.reason, rd)
+            self._record_failure(st, stop.stage, short, rd)
         if stop.reason == STOPPED_BY_USER:
             self._finish_user_stop(st, rd, ctx.spec_only)
             return
         if stop.reason.startswith(PAUSED_PREFIX):
             self._finish_pause(ctx, stop.reason[len(PAUSED_PREFIX):])
             return
+        if stop.stage == "needs_human" and not ctx.spec_only:
+            self._push_wip(ctx)
         if not ctx.spec_only:
             if stop.stage == "needs_human":
-                self.notify_run(ctx, "needs_human", "needs_human", stop.reason)
+                self.notify_run(ctx, "needs_human", "needs_human", short)
             elif stop.stage == "waiting" and st.resume_after:
-                self.notify_run(ctx, "waiting_limit", "waiting", stop.reason)
+                self.notify_run(ctx, "waiting_limit", "waiting", short)
             elif stop.reason.startswith("the daily budget"):
                 self.notify_factory(
-                    "daily_budget", "bishop: the daily budget is used", stop.reason,
+                    "daily_budget", "bishop: the daily budget is used", short,
                     "Wait for the next day, or raise max_cost_usd_per_day.",
                 )
         if not ctx.spec_only:
@@ -255,13 +296,26 @@ class Factory:
                     add.append(self.cfg.trigger_label)
                 gh.edit_labels(st.owner, st.repo, st.number, add, ["bishop:in-progress"])
                 if stop.stage == "needs_human":
-                    gh.comment(
-                        st.owner, st.repo, st.number,
-                        f"**bishop stopped ({stop.stage}):** {stop.reason}\n\nRun folder: `{rd}`",
-                    )
+                    gh.comment(st.owner, st.repo, st.number, self._stop_comment(ctx, short))
             except Exception as exc:
                 self._log(st, f"label or comment failed: {exc}")
         state.save(st, rd)
+
+    def _stop_comment(self, ctx: Ctx, short: str) -> str:
+        st = ctx.st
+        ref = f"{st.owner}/{st.repo}#{st.number}"
+        lines = [
+            "### bishop stopped: needs a person", "",
+            f"**Reason:** {short}", "",
+            f"**Where:** node `{st.node or '-'}` · stage `{st.stage}` · cost ${st.cost_usd:.2f}", "",
+        ]
+        links = self._links(ctx)
+        if links:
+            lines += ["**Links:** " + " · ".join(links), ""]
+        if st.stop_text:
+            lines += ["<details><summary>Full text</summary>", "", st.stop_text, "", "</details>", ""]
+        lines += [f"**Next step:** {notify.next_step('needs_human', ref)}", "", f"Run folder: `{ctx.rd}`"]
+        return "\n".join(lines)
 
     def _finish_user_stop(self, st: RunState, rd: Path, spec_only: bool = False) -> None:
         if not spec_only:
@@ -312,11 +366,20 @@ class Factory:
             self.notify_run(ctx, "failed", "failed", f"{type(exc).__name__} at node {where}", shell.tail(str(exc), 30))
         try:
             gh.edit_labels(st.owner, st.repo, st.number, ["bishop:failed"], ["bishop:in-progress"])
-            gh.comment(
-                st.owner, st.repo, st.number,
-                f"**bishop failed** at node `{where}`:\n\n```\n{shell.tail(str(exc), 30)}\n```\n"
-                f"Run folder: `{rd}`",
-            )
+            ref = f"{st.owner}/{st.repo}#{st.number}"
+            lines = [
+                "### bishop failed", "",
+                f"**Reason:** {type(exc).__name__} at node `{where}`", "",
+                f"**Where:** node `{st.node or '-'}` · stage `{st.stage}` · cost ${st.cost_usd:.2f}", "",
+            ]
+            links = self._links(ctx)
+            if links:
+                lines += ["**Links:** " + " · ".join(links), ""]
+            lines += [
+                "<details><summary>Error</summary>", "", "```text", shell.tail(str(exc), 30), "```", "", "</details>", "",
+                f"**Next step:** {notify.next_step('failed', ref)}", "", f"Run folder: `{rd}`",
+            ]
+            gh.comment(st.owner, st.repo, st.number, "\n".join(lines))
         except Exception as inner:
             self._log(st, f"label or comment failed: {inner}")
         state.save(st, rd)

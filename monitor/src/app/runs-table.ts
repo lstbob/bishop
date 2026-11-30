@@ -18,7 +18,7 @@ const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
         <table>
           <thead>
             <tr>
-              <th></th><th>Ref</th><th>Stage</th><th>Node</th><th>PR</th><th>Review / CI</th>
+              <th></th><th>Ref</th><th>Stage</th><th>Node</th><th>PR</th><th>CI</th><th>Review / CI</th>
               <th>Cost</th><th>Last note</th><th>Updated</th><th>Action</th>
             </tr>
           </thead>
@@ -31,10 +31,17 @@ const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
                 <td><a [href]="r.issueUrl" target="_blank" rel="noopener">{{ r.ref }}</a></td>
                 <td>{{ r.stage }}</td>
                 <td>{{ r.node }}</td>
-                <td>@if (r.pr) { <a [href]="prUrl(r)" target="_blank" rel="noopener">#{{ r.pr }}</a> }</td>
+                <td>
+                  @for (p of r.prs; track p.repo) {
+                    <a [href]="p.url" target="_blank" rel="noopener">{{ p.repo === r.repo ? '#' + p.number : p.repo + '#' + p.number }}</a>{{ ' ' }}
+                  } @empty {
+                    @if (r.pr) { <a [href]="prUrl(r)" target="_blank" rel="noopener">#{{ r.pr }}</a> }
+                  }
+                </td>
+                <td>@if (r.ciUrl) { <a [href]="r.ciUrl" target="_blank" rel="noopener">run ↗</a> }</td>
                 <td>{{ r.reviewRound }} / {{ r.ciRound }}</td>
                 <td>\${{ r.costUsd | number: '1.2-2' }}</td>
-                <td class="note">{{ r.lastNote }}</td>
+                <td class="note" [title]="r.stopText || r.lastNote || ''">{{ r.lastNote }}</td>
                 <td>{{ r.updatedAt }}</td>
                 <td>
                   @if (stoppable(r)) {
@@ -46,7 +53,7 @@ const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
                 </td>
               </tr>
               @if (isOpen(r.ref)) {
-                <tr class="graph-row"><td colspan="10"><app-run-graph [run]="r" [graph]="graph()" /></td></tr>
+                <tr class="graph-row"><td colspan="11"><app-run-graph [run]="r" [graph]="graph()" /></td></tr>
               }
             }
           </tbody>
@@ -56,6 +63,9 @@ const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
     @if (groups().length === 0) {
       <p class="muted">No runs.</p>
     }
+  `,
+  styles: `
+    .note { max-width: 36rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   `,
 })
 export class RunsTable {
