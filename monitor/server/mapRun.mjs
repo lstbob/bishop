@@ -1,7 +1,8 @@
-const GROUP_ORDER = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
+const GROUP_ORDER = ['Working', 'Needs human', 'Ready to merge', 'Failed', 'Waiting', 'Done'];
 const DONE_STAGES = new Set(['done', 'merged', 'released', 'closed']);
 
-export function groupOf(stage) {
+export function groupOf(stage, awaitingMerge = false) {
+  if (awaitingMerge) return 'Ready to merge';
   if (stage === 'needs_human') return 'Needs human';
   if (stage === 'failed') return 'Failed';
   if (stage === 'waiting') return 'Waiting';
@@ -70,7 +71,7 @@ export function mapRun(state, now = new Date()) {
     repo,
     number,
     stage: state.stage ?? null,
-    group: groupOf(state.stage),
+    group: groupOf(state.stage, state.awaiting_merge === true),
     node: state.node ?? null,
     branch: state.branch ?? null,
     pr: state.pr ?? null,
@@ -80,6 +81,7 @@ export function mapRun(state, now = new Date()) {
     lastNote: note === null ? null : shortReason(note),
     stopText,
     ciUrl: state.ci_url || null,
+    heldFiles: state.held_files || [],
     prs: Object.entries(state.prs || {}).map(([prRepo, prNumber]) => ({
       repo: prRepo,
       number: prNumber,

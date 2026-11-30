@@ -6,7 +6,7 @@ import { RunGraph } from './run-graph';
 
 const STOPPABLE = new Set(['Working', 'Waiting']);
 const RESUMABLE = new Set(['Needs human', 'Failed']);
-const GROUPS = ['Working', 'Needs human', 'Failed', 'Waiting', 'Done'];
+const GROUPS = ['Working', 'Needs human', 'Ready to merge', 'Failed', 'Waiting', 'Done'];
 
 @Component({
   selector: 'app-runs-table',

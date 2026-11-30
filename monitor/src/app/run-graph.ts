@@ -49,6 +49,13 @@ const LABELS: Record<NodeStatus | 'none', string> = {
           @if (run().ciUrl) { <a [href]="run().ciUrl" target="_blank" rel="noopener">last CI run ↗</a> }
         </p>
       }
+      @if (run().heldFiles.length) {
+        <p class="held">Waits for a person to merge. Files on the review list:
+          @for (file of run().heldFiles; track file; let last = $last) {
+            <code>{{ file }}</code>{{ last ? '' : ', ' }}
+          }
+        </p>
+      }
       @if (run().stopText) {
         <details class="stop" open><summary>Full note</summary><div class="stop-text">{{ run().stopText }}</div></details>
       }
@@ -67,7 +74,7 @@ const LABELS: Record<NodeStatus | 'none', string> = {
     .s-none { background: transparent; color: #888; border-color: #ccc; }
     .arrow { color: #888; }
     .stop-text { white-space: pre-wrap; max-width: 80rem; font-size: 0.85rem; line-height: 1.4; }
-    .loops, .legend, .links { margin: 0.4rem 0; font-size: 0.85rem; }
+    .loops, .legend, .links, .held { margin: 0.4rem 0; font-size: 0.85rem; }
     .legend .node { display: inline-block; margin-right: 0.4rem; padding: 0 0.4rem; font-size: 0.75rem; }
   `,
 })

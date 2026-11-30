@@ -38,7 +38,7 @@ usage_warn_at = 0.60
 usage_probe_minutes = 10
 
 [notify]
-on = ["needs_human", "failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause"]
+on = ["needs_human", "failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause", "review_needed"]
 github_repo = "lstbob/bishop"
 assignee = "lstbob"
 

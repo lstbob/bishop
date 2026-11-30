@@ -66,6 +66,8 @@ class RunState:
     findings_kind: str = "review"
     stop_text: str = ""
     ci_url: str = ""
+    awaiting_merge: bool = False
+    held_files: list = field(default_factory=list)
 
     def advance(self, stage: str, note: str = "") -> None:
         self.stage = stage

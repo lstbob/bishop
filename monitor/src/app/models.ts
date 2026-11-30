@@ -33,6 +33,7 @@ export interface RunView {
   lastNote: string | null;
   stopText: string | null;
   ciUrl: string | null;
+  heldFiles: string[];
   prs: { repo: string; number: number; url: string }[];
   updatedAt: string | null;
   resumeAfter: string | null;

@@ -5,7 +5,8 @@ bishop-monitor is a local dashboard for the bishop software factory. Its code is
 ## What it shows
 
 - The state of the `bishop-watch` service, the circuit breaker, and the cost of today.
-- All runs, grouped as Working, Needs human, Failed, Waiting, and Done.
+- All runs, grouped as Working, Needs human, Ready to merge, Failed, Waiting, and Done.
+- The Ready to merge group holds the runs that wait for a person to merge their PRs. The expanded row lists the files on the review list. These runs have no Stop button and no Resume button.
 - The processes of the watcher and the last 150 log lines.
 - Open issues with bishop labels, open pull requests, and GitHub Actions runs for each repository.
 - All open pull requests of the bishop repositories in one table, with the check status.
