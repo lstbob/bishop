@@ -47,6 +47,22 @@ def _record(workdir: Path, event: str, title: str, now: datetime) -> None:
         handle.write(line + "\n")
 
 
+SHORT_REASON = 160
+
+
+def short_reason(text: str, limit: int = SHORT_REASON) -> str:
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    end = text.find(". ")
+    if end != -1 and end + 1 <= limit:
+        return text[: end + 1]
+    cut = text.rfind(" ", 0, limit - 1)
+    if cut <= 0:
+        cut = limit - 1
+    return text[:cut] + "…"
+
+
 def stop_title(ref: str, stage: str, reason: str) -> str:
     short = reason.replace("\n", " ")
     short = short if len(short) <= 80 else short[:79] + "…"
@@ -61,16 +77,23 @@ def next_step(stage: str, ref: str) -> str:
 
 def render_body(
     *, now: datetime, ref: str, issue_url: str, prs: list[str], why: str, detail: str,
-    run_folder: str, cost: float, next: str,
+    run_folder: str, cost: float, next: str, links: list[str] | None = None, text: str = "",
+    where: str = "",
 ) -> str:
-    where = f"{ref} · {issue_url}" if issue_url else ref
+    place = f"{ref} · {issue_url}" if issue_url else ref
+    if where:
+        place += f" · {where}"
     if prs:
-        where += " · PRs: " + ", ".join(prs)
+        place += " · PRs: " + ", ".join(prs)
     lines = [
         f"**When:** {now:%Y-%m-%d %H:%M %Z}".rstrip(),
-        f"**Where:** {where}",
+        f"**Where:** {place}",
         f"**Why:** {why}",
     ]
+    if links:
+        lines.append("**Links:** " + " · ".join(links))
+    if text.strip():
+        lines += ["", "<details><summary>Full text</summary>", "", text.strip(), "", "</details>"]
     if detail.strip():
         lines += ["", "**Details:**", "", "```", detail.strip(), "```"]
     lines += [

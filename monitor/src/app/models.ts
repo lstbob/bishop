@@ -31,6 +31,9 @@ export interface RunView {
   ciRound: number;
   costUsd: number;
   lastNote: string | null;
+  stopText: string | null;
+  ciUrl: string | null;
+  prs: { repo: string; number: number; url: string }[];
   updatedAt: string | null;
   resumeAfter: string | null;
   issueUrl: string;
