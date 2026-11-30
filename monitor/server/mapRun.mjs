@@ -9,7 +9,43 @@ export function groupOf(stage) {
   return 'Working';
 }
 
-export function mapRun(state) {
+export const SLOW_MINUTES = { default: 15, spec: 20, tests_first: 30, converge: 60, review: 20, security_review: 20, ci: 40, ci_fix: 30 };
+
+const seconds = (from, to) => (from && to ? (new Date(to) - new Date(from)) / 1000 : 0);
+
+export function nodeStates(state, now = new Date()) {
+  const history = Array.isArray(state.history) ? state.history : [];
+  const states = {};
+  let prevAt = state.started_at ?? null;
+  for (const h of history) {
+    if (!h || !h.at) continue;
+    if (h.node) {
+      const s = (states[h.node] ??= { status: 'passed', visits: 0, seconds: 0 });
+      s.visits += 1;
+      s.status = 'passed';
+      if (prevAt) s.seconds += seconds(prevAt, h.at);
+    }
+    prevAt = h.at;
+  }
+  const current = state.node && state.node !== 'END' ? state.node : null;
+  if (!current) return states;
+  const s = (states[current] ??= { status: 'passed', visits: 0, seconds: 0 });
+  const last = history.length ? history[history.length - 1] : null;
+  const since = last?.at ?? state.started_at ?? null;
+  const elapsed = seconds(since, now);
+  const group = groupOf(state.stage);
+  if (group === 'Working') {
+    s.status = elapsed / 60 > (SLOW_MINUTES[current] ?? SLOW_MINUTES.default) ? 'slow' : 'running';
+    s.seconds = elapsed;
+  } else if (group === 'Needs human' || group === 'Failed') {
+    s.status = 'failed';
+  } else if (group === 'Waiting') {
+    s.status = 'waiting';
+  }
+  return states;
+}
+
+export function mapRun(state, now = new Date()) {
   const history = Array.isArray(state.history) ? state.history : [];
   const withNote = history.filter((h) => h && h.note);
   const last = history.length ? history[history.length - 1] : null;
@@ -33,6 +69,7 @@ export function mapRun(state) {
     updatedAt: last?.at ?? state.started_at ?? null,
     resumeAfter: state.resume_after ?? null,
     issueUrl: `https://github.com/${owner}/${repo}/issues/${number}`,
+    nodes: nodeStates(state, now),
   };
 }
 

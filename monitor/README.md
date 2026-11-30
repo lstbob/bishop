@@ -10,6 +10,8 @@ bishop-monitor is a local dashboard for the bishop software factory. Its code is
 - Open issues with bishop labels, open pull requests, and GitHub Actions runs for each repository.
 - All open pull requests of the bishop repositories in one table, with the check status.
 
+Expand a run (▸) to see its stage graph. Green nodes passed, blue runs now, yellow runs longer than its time limit, red is the node where the run stopped, and grey is not reached. Loop nodes show the visit count. The server reads the graph with `bishop graph --format text`.
+
 ## Safety
 
 - The server binds only to 127.0.0.1.

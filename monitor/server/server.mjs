@@ -6,6 +6,7 @@ import {
   readConfig, readRuns, readWatcher, readProcesses, readLog, readLedger, circuitOpen, readGithub,
   readUsage, readPause, runBishop,
 } from './sources.mjs';
+import { readGraph } from './graph.mjs';
 import { checkPost, isValidRef } from './guards.mjs';
 
 const PORT = Number(process.env.BISHOP_MONITOR_PORT) || 4310;
@@ -35,7 +36,7 @@ function sendJson(res, status, body) {
 async function api(pathname, res) {
   if (pathname === '/api/local') {
     const config = await readConfig();
-    const [watcher, open, costToday, processes, runs, usage, pause] = await Promise.all([
+    const [watcher, open, costToday, processes, runs, usage, pause, graph] = await Promise.all([
       readWatcher(),
       circuitOpen(config.workdir),
       readLedger(config.workdir),
@@ -43,6 +44,7 @@ async function api(pathname, res) {
       readRuns(config.workdir),
       readUsage(config.workdir),
       readPause(config.workdir),
+      readGraph(),
     ]);
     return sendJson(res, 200, {
       generatedAt: new Date().toISOString(),
@@ -54,6 +56,7 @@ async function api(pathname, res) {
       usage,
       pause,
       thresholds: config.thresholds,
+      graph,
     });
   }
   if (pathname === '/api/github') {

@@ -44,7 +44,7 @@ Square nodes are scripts. Round nodes call a model. The hexagon is the optional 
 | security_review | model + script | An independent security reviewer reads every diff. Blocker and major findings always go back to converge. A script drops findings about files outside the diff. |
 | pr | script | Opens one PR per changed repo, with the requirements, the traceability and the gates. |
 | ci / ci_fix | script / model | Waits for continuous integration (CI). Runs two converge passes on a failure. |
-| finish | script | Marks the PRs ready and sets `bishop:ready`. |
+| finish | script | Merges the PRs when `auto_merge` is on and no file matches `review_paths`; otherwise marks them ready and sets `bishop:ready`. With `auto_release`, releases `develop` into `main` after the checks of the release PR pass. |
 
 ## Verify left
 

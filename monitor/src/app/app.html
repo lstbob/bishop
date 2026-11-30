@@ -24,7 +24,7 @@
         [thresholds]="d.thresholds"
       />
       <h3>Runs</h3>
-      <app-runs-table [runs]="d.runs" />
+      <app-runs-table [runs]="d.runs" [graph]="d.graph" />
       <h3>Processes</h3>
       <app-process-list [processes]="d.processes" />
     } @else {
