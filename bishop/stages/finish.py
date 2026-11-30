@@ -51,6 +51,9 @@ def run(f, ctx) -> str:
                 gh.pr_ready(st.owner, repo, pr)
             gh.edit_labels(st.owner, repo, pr, ["bishop:ready"], [])
         gh.edit_labels(st.owner, st.repo, st.number, ["bishop:ready"], ["bishop:in-progress"])
+    st.awaiting_merge = not merge
+    st.held_files = held
+    st.stop_text = ""
     if held:
         tail = (
             "bishop did not merge the PRs. They change files that need a review by a person "
@@ -86,4 +89,20 @@ def run(f, ctx) -> str:
     st.advance("done")
     state.save(st, ctx.rd)
     f._log(st, "done: " + ", ".join(f"{r}#{n}" for r, n in st.prs.items()))
+    _notify(f, ctx, merge, held, released)
     return "ok"
+
+
+def _notify(f, ctx, merge: bool, held: list[str], released: dict[str, str]) -> None:
+    if merge:
+        event, reason = "done", "bishop merged the PRs"
+        if released:
+            reason += " and released " + ", ".join(f"{r} v{v}" for r, v in released.items())
+    elif held:
+        event, reason = "review_needed", "the PR changes files that need a review by a person: " + ", ".join(held)
+    else:
+        event, reason = "review_needed", "auto_merge is off; a person merges the PR"
+    try:
+        f.notify_run(ctx, event, event, reason)
+    except Exception as exc:
+        f._log(ctx.st, f"notify failed: {exc}")

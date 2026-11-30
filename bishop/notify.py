@@ -70,6 +70,10 @@ def stop_title(ref: str, stage: str, reason: str) -> str:
 
 
 def next_step(stage: str, ref: str) -> str:
+    if stage == "review_needed":
+        return "Review and merge the PR. bishop then releases it and closes the issue."
+    if stage == "done":
+        return "Nothing to do."
     if stage == "failed":
         return f"Fix the cause, then run: bishop run {ref} --retry"
     return f"Read the issue comment, then run: bishop run {ref} --retry or --fresh"

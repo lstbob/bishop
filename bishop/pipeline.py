@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from bishop import agent, gh, gitops, graph, improve, ledger, notify, prompts, shell, state, usage, values
+from bishop import agent, followup, gh, gitops, graph, improve, ledger, notify, prompts, shell, state, usage, values
 from bishop.config import Config, E2ECfg, Project, e2e_for
 from bishop.graph import Stop
 from bishop.state import RunState
@@ -643,6 +643,12 @@ class Factory:
         data["notified_refs"] = []
         usage.write_pause(self.cfg.workdir, data)
 
+    def _follow_up(self) -> None:
+        try:
+            followup.check_awaiting(self)
+        except Exception as exc:
+            self._log_plain(f"follow-up failed: {exc}")
+
     def watch(
         self, interval: int, once: bool, complexity: str | None = None, reset_circuit: bool = False,
     ) -> bool:
@@ -707,9 +713,11 @@ class Factory:
                     if circuit.tripped or live.tripped:
                         if not circuit.tripped:
                             circuit = live
+                        self._follow_up()
                         improve.tick(self)
                         self._open_circuit(circuit)
                         return False
+                self._follow_up()
                 improve.tick(self)
                 if once:
                     return True

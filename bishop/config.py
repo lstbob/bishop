@@ -15,7 +15,7 @@ DEFAULT_TIERS = {
 }
 TIER_ROLES = {"implement", "fix", "review", "tests", "security"}
 NOTIFY_EVENTS = {"needs_human", "failed", "circuit_open", "daily_budget", "done", "waiting_limit",
-                 "usage_warning", "usage_pause", "improve_pr", "improve_merged"}
+                 "usage_warning", "usage_pause", "improve_pr", "improve_merged", "review_needed"}
 
 
 def _default_tiers() -> dict[str, dict[str, str]]:
@@ -58,6 +58,7 @@ class Notify:
     on: list[str] = field(
         default_factory=lambda: [
             "needs_human", "failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause",
+            "review_needed",
         ]
     )
     github_repo: str = ""
