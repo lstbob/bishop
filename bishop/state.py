@@ -60,6 +60,7 @@ class RunState:
     e2e_branch: str = ""
     e2e_base: str = ""
     security_round: int = 0
+    sync_round: int = 0
     detail: str = ""
     security_reviews: list = field(default_factory=list)
     findings_kind: str = "review"

@@ -24,7 +24,9 @@ flowchart TD
     security_review -->|findings| converge
     security_review --> pr[pr] --> ci[ci]
     ci -->|failed| ci_fix([ci_fix]) --> ci
-    ci --> finish[finish] --> END
+    ci --> sync([sync])
+    sync -->|updated| ci
+    sync --> finish[finish] --> END
 ```
 
 Square nodes are scripts. Round nodes call a model. The hexagon is the optional human approval.
@@ -44,6 +46,7 @@ Square nodes are scripts. Round nodes call a model. The hexagon is the optional 
 | security_review | model + script | An independent security reviewer reads every diff. Blocker and major findings always go back to converge. A script drops findings about files outside the diff. |
 | pr | script | Opens one PR per changed repo, with the requirements, the traceability and the gates. |
 | ci / ci_fix | script / model | Waits for continuous integration (CI). Runs two converge passes on a failure. |
+| sync | model + script | Merges the base branch into the PR branch when it moved. A fix agent resolves conflicts. The gates run again, bishop pushes, and CI runs again. Stops after `max_sync_rounds` (3). |
 | finish | script | Merges the PRs when `auto_merge` is on and no file matches `review_paths`; otherwise marks them ready and sets `bishop:ready`. With `auto_release`, releases `develop` into `main` after the checks of the release PR pass. |
 
 ## Verify left
@@ -93,6 +96,7 @@ A failing test means that the product code is wrong. Every agent gets this rule 
 - If a test itself is wrong, report it in `test_issues` with the reason.
 - After the tests step, bishop reverts every test change from the implement and fix agents.
 - The reviewer reports a weakened or tagged test as a `blocker`.
+- Review findings on locked test files go to the tests agent. A change that the guard reverts is reported to the agent and on the PR.
 
 ## Models by complexity
 
@@ -176,7 +180,7 @@ bishop can finish a run only when the target repository meets these requirements
 
 1. A .NET repo has one solution file (`.sln` or `.slnx`) at the repo root or one level down. The preset gates run `dotnet test` on it. Without it, the gates stop with `bishop: no .sln or .slnx file at the repo root or one level down`.
 2. The CI of the repo can pass for a pull request without help. Set every secret that the workflows need before you queue an issue. For example, if a CI job clones other private repositories, give the job a read token. bishop merges only after CI passes, and a missing secret fails each CI fix round.
-3. Issues in the same repository that change the same files run one at a time. If two runs change the same file, for example the solution file, the second merge fails with a conflict and the run stops with `merge failed`.
+3. Issues in the same repository run one at a time, also with `max_parallel` above 1. If the base branch moves during a run, the `sync` node merges it into the PR branch before the merge. A conflict that the fix agent cannot resolve stops the run.
 
 The tsqr project keeps a log of the issues that stopped its runs in `tsqr-sdlc/bishop-issues-log`.
 
@@ -187,6 +191,8 @@ The tsqr project keeps a log of the issues that stopped its runs in `tsqr-sdlc/b
 bishop releases only when the checks pass. It opens the release PR into the main branch, waits for its checks (`ci_timeout_sec`), and merges it only when they pass or when the repo has no checks. If the checks fail, the release PR stays open and the run stops with `release failed`.
 
 `review_paths` in the project table lists glob patterns for files that need a review by a person. If a PR changes such a file, bishop does not merge it, even with `auto_merge = true`. It labels the PR `bishop:ready`, and a person merges it.
+
+`max_file_mb` (default 5) in the project table stops large files: a staged file above the limit is a static check finding that the agent fixes.
 
 ```toml
 review_paths = [".github/**", "**/package.json", "**/Security/**"]
@@ -275,6 +281,7 @@ Commands:
 - `max_converge_iterations`: 6
 - `max_review_rounds`: 3
 - `max_security_rounds`: 2
+- `max_sync_rounds`: 3 (merges of the base branch into one run)
 - `limit_fallback_wait_minutes`: 60
 - `max_spec_fixes`: 2
 - `max_node_visits`: 12

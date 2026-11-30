@@ -43,6 +43,19 @@ def wait_for_checks(
         sleep(poll_sec)
 
 
+def merge_with_retry(
+    owner: str, repo: str, pr: int, attempts: int = 3, wait_sec: int = 20, sleep=time.sleep
+) -> None:
+    for attempt in range(1, attempts + 1):
+        try:
+            gh.pr_merge(owner, repo, pr, delete_branch=False)
+            return
+        except Exception:
+            if attempt == attempts:
+                raise
+            sleep(wait_sec)
+
+
 def release(
     owner: str, repo: str, mirror: Path, develop: str, main: str,
     timeout_sec: int = 2400, poll_sec: int = 30, grace_sec: int = 180,
@@ -79,5 +92,5 @@ def release(
                 f"Merge `{main}` back into `{develop}` after release {version} (git flow).\n",
                 draft=False,
             )
-            gh.pr_merge(owner, repo, back, delete_branch=False)
+            merge_with_retry(owner, repo, back, sleep=sleep)
         return version

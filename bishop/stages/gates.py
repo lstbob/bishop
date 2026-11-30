@@ -37,6 +37,25 @@ def autoformat(f, ctx, all_gates: list) -> None:
                 f._log(st, f"format gate {gate.name} failed (ignored)")
 
 
+def _large_files(ctx, wt: Path) -> list[str]:
+    limit = ctx.project.max_file_mb
+    if limit <= 0:
+        return []
+    names = shell.run(
+        ["git", "-C", str(wt), "diff", "--cached", "--name-only", "--diff-filter=AM"]
+    ).stdout.splitlines()
+    found = []
+    for path in names:
+        full = wt / path
+        if full.is_file() and full.stat().st_size > limit * 1024 * 1024:
+            size_mb = full.stat().st_size / (1024 * 1024)
+            found.append(
+                f"large file {path} ({size_mb:.1f} MB, above max_file_mb {limit:g}): "
+                "remove it from the change or add it to .gitignore"
+            )
+    return found
+
+
 def static_pass(f, ctx) -> dict | None:
     """Return a failed pseudo-gate entry for marker hits; stop the run for secrets and size."""
     markers: list[str] = []
@@ -44,6 +63,7 @@ def static_pass(f, ctx) -> dict | None:
         if not guards.changed_paths(wt):
             continue
         shell.run(["git", "-C", str(wt), "add", "-A"])
+        markers += _large_files(ctx, wt)
         diff = shell.run(["git", "-C", str(wt), "diff", "--cached"]).stdout
         hits = guards.static_checks(diff, ctx.project) + guards.gitleaks_hits(wt)
         secrets = [h for h in hits if h.startswith("secret:")]
@@ -57,7 +77,7 @@ def static_pass(f, ctx) -> dict | None:
         return None
     return {
         "gate": "static", "cmd": "static checks", "code": 1, "seconds": 0,
-        "tail": "Remove these markers:\n" + "\n".join(f"- {m}" for m in markers),
+        "tail": "Fix these static check findings:\n" + "\n".join(f"- {m}" for m in markers),
     }
 
 
