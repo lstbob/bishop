@@ -77,6 +77,14 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaises(KeyError):
                 cfg.project_for("acme", "other")
 
+    def test_review_paths(self):
+        with tempfile.TemporaryDirectory() as d:
+            project = PROJECT.replace('repos = ["api", "ui"]', 'repos = ["api", "ui"]\nreview_paths = [".github/**"]')
+            cfg = load_config(write_config(Path(d), project=project))
+            self.assertEqual(cfg.project_for("acme", "ui").review_paths, [".github/**"])
+            cfg = load_config(write_config(Path(d)))
+            self.assertEqual(cfg.project_for("acme", "ui").review_paths, [])
+
     def test_model_for_fallback(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = load_config(write_config(Path(d)))

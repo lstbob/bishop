@@ -184,6 +184,14 @@ The tsqr project keeps a log of the issues that stopped its runs in `tsqr-sdlc/b
 
 `branching` in the project table is `gitflow` (default) or `trunk`. In the git flow, a feature branch and a bugfix branch start from `develop`. A hotfix branch starts from `main`. A `[Hotfix]` PR tells the reviewer to merge `main` back into `develop`. If `develop` does not exist, bishop uses `main` and logs a warning. In `trunk`, every branch starts from `main`. A separate e2e repo gets the branch `<kind>/<issue repo>-<number>-<slug>`. A PR belongs to bishop when its body has the text `shipped by bishop`.
 
+bishop releases only when the checks pass. It opens the release PR into the main branch, waits for its checks (`ci_timeout_sec`), and merges it only when they pass or when the repo has no checks. If the checks fail, the release PR stays open and the run stops with `release failed`.
+
+`review_paths` in the project table lists glob patterns for files that need a review by a person. If a PR changes such a file, bishop does not merge it, even with `auto_merge = true`. It labels the PR `bishop:ready`, and a person merges it.
+
+```toml
+review_paths = [".github/**", "**/package.json", "**/Security/**"]
+```
+
 ## Usage limits
 
 A usage limit of Claude Code is a wait, not a failure. The run stops in the stage `waiting` and saves `resume_after`. `bishop run` sleeps until the reset and runs again, at most 3 times. Use `--no-wait` to stop at once. The watcher skips a waiting run until the reset. If all runs wait, it sleeps until the first reset. `limit_fallback_wait_minutes` (60) sets the wait when the reset time is unknown.

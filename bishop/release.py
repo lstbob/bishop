@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
 
 from bishop import gh, gitops, shell
@@ -21,7 +22,32 @@ def _git(mirror: Path, *args: str, check: bool = True):
     return shell.run(["git", "-C", str(mirror), *args], check=check)
 
 
-def release(owner: str, repo: str, mirror: Path, develop: str, main: str) -> str:
+class ReleaseBlocked(Exception):
+    pass
+
+
+def wait_for_checks(
+    owner: str, repo: str, pr: int, timeout_sec: int, poll_sec: int, grace_sec: int,
+    sleep=time.sleep, clock=time.time,
+) -> str:
+    start = clock()
+    while True:
+        summary = gh.checks_summary(gh.pr_checks(owner, repo, pr))
+        elapsed = clock() - start
+        if summary in ("pass", "fail"):
+            return summary
+        if summary == "none" and elapsed > grace_sec:
+            return "none"
+        if elapsed > timeout_sec:
+            return "timeout"
+        sleep(poll_sec)
+
+
+def release(
+    owner: str, repo: str, mirror: Path, develop: str, main: str,
+    timeout_sec: int = 2400, poll_sec: int = 30, grace_sec: int = 180,
+    sleep=time.sleep, clock=time.time,
+) -> str:
     with gitops.repo_lock(f"release:{owner}/{repo}"):
         _git(mirror, "fetch", "--prune", "--tags", "origin")
         count = _git(mirror, "rev-list", "--count", f"origin/{main}..origin/{develop}").stdout
@@ -36,6 +62,11 @@ def release(owner: str, repo: str, mirror: Path, develop: str, main: str) -> str
             "bishop opened and merged this release after an issue PR was merged.\n"
         )
         pr = gh.create_pr(owner, repo, branch, main, f"Release {version}", body, draft=False)
+        result = wait_for_checks(owner, repo, pr, timeout_sec, poll_sec, grace_sec, sleep, clock)
+        if result in ("fail", "timeout"):
+            raise ReleaseBlocked(
+                f"the checks of release PR #{pr} did not pass ({result}); the PR stays open"
+            )
         gh.pr_merge(owner, repo, pr, delete_branch=True)
         _git(mirror, "fetch", "--prune", "origin")
         _git(mirror, "tag", "-a", f"v{version}", f"origin/{main}", "-m", f"Release {version}")

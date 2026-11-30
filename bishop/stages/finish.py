@@ -1,14 +1,27 @@
 """Finish node."""
 from __future__ import annotations
 
-from bishop import gh, gitops, release, state
+from bishop import gh, gitops, globs, release, state
 from bishop.graph import Stop
+
+
+def held_files(ctx, patterns: list[str]) -> list[str]:
+    if not patterns:
+        return []
+    held: set[str] = set()
+    for repo, wt in ctx.writable().items():
+        for _, path in globs.changed_files(wt, ctx.base_for(repo)):
+            if globs.any_match(path, patterns):
+                held.add(f"{repo}/{path}")
+    return sorted(held)
 
 
 def run(f, ctx) -> str:
     st, cfg, project = ctx.st, f.cfg, ctx.project
     released: dict[str, str] = {}
-    if cfg.auto_merge:
+    held = held_files(ctx, project.review_paths) if cfg.auto_merge else []
+    merge = cfg.auto_merge and not held
+    if merge:
         try:
             for repo, pr in st.prs.items():
                 gh.pr_ready(st.owner, repo, pr)
@@ -21,7 +34,10 @@ def run(f, ctx) -> str:
                 for repo in st.prs:
                     mirror = gitops.ensure_mirror(cfg.workdir, st.owner, repo)
                     version = release.release(
-                        st.owner, repo, mirror, project.develop_branch, project.default_branch
+                        st.owner, repo, mirror, project.develop_branch, project.default_branch,
+                        timeout_sec=cfg.limits.ci_timeout_sec,
+                        poll_sec=cfg.limits.ci_poll_sec,
+                        grace_sec=cfg.limits.ci_appear_grace_sec,
                     )
                     if version:
                         released[repo] = version
@@ -31,9 +47,18 @@ def run(f, ctx) -> str:
         gh.edit_labels(st.owner, st.repo, st.number, ["bishop:merged"], ["bishop:in-progress"])
     else:
         for repo, pr in st.prs.items():
+            if held:
+                gh.pr_ready(st.owner, repo, pr)
             gh.edit_labels(st.owner, repo, pr, ["bishop:ready"], [])
         gh.edit_labels(st.owner, st.repo, st.number, ["bishop:ready"], ["bishop:in-progress"])
-    if not cfg.auto_merge:
+    if held:
+        tail = (
+            "bishop did not merge the PRs. They change files that need a review by a person "
+            "(`review_paths`):\n"
+            + "\n".join(f"- `{p}`" for p in held)
+            + "\nA person merges the PRs.\n"
+        )
+    elif not merge:
         tail = "A human merges the PRs.\n"
     elif released:
         tail = (
@@ -54,7 +79,7 @@ def run(f, ctx) -> str:
         f"- Agent cost (reported by Claude Code): ${st.cost_usd:.2f}\n\n"
         + tail
     )
-    if cfg.auto_merge:
+    if merge:
         gh.close_issue(st.owner, st.repo, st.number, text)
     else:
         gh.comment(st.owner, st.repo, st.number, text)

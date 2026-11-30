@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from bishop import release
+from bishop.config import Limits
 from bishop.stages import finish
 from bishop.state import RunState
 
@@ -48,6 +49,7 @@ class ReleaseTests(unittest.TestCase):
         calls = []
         with mock.patch("bishop.release.shell.run", fake_run("3\n", "v0.1.0\n", 1, calls)), \
                 mock.patch("bishop.release.gh.create_pr", side_effect=[11, 12]) as create, \
+                mock.patch("bishop.release.wait_for_checks", return_value="pass"), \
                 mock.patch("bishop.release.gh.pr_merge") as merge:
             got = release.release("o", "r", Path("/m"), "develop", "main")
         self.assertEqual(got, "0.1.1")
@@ -61,14 +63,77 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn(["git", "-C", "/m", "push", "origin", "v0.1.1"], calls)
 
 
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, sec):
+        self.now += sec
+
+
+def wait_with(summaries):
+    clock = FakeClock()
+    with mock.patch("bishop.release.gh.pr_checks"), \
+            mock.patch("bishop.release.gh.checks_summary", side_effect=summaries):
+        return release.wait_for_checks("o", "r", 7, 100, 10, 30, clock.sleep, clock.time)
+
+
+class WaitForChecksTests(unittest.TestCase):
+    def test_pending_then_pass(self):
+        self.assertEqual(wait_with(["pending", "pending", "pass"]), "pass")
+
+    def test_pending_then_fail(self):
+        self.assertEqual(wait_with(["pending", "fail"]), "fail")
+
+    def test_none_after_grace(self):
+        self.assertEqual(wait_with(["none"] * 20), "none")
+
+    def test_timeout(self):
+        self.assertEqual(wait_with(["pending"] * 50), "timeout")
+
+
+class ReleaseChecksTests(unittest.TestCase):
+    def run_release(self, result):
+        calls = []
+        with mock.patch("bishop.release.shell.run", fake_run("3\n", "v0.1.0\n", 0, calls)), \
+                mock.patch("bishop.release.gh.create_pr", return_value=7), \
+                mock.patch("bishop.release.wait_for_checks", return_value=result), \
+                mock.patch("bishop.release.gh.pr_merge") as merge:
+            try:
+                release.release("o", "r", Path("/m"), "develop", "main")
+            finally:
+                self.merge = merge
+
+    def test_failed_checks_block_merge(self):
+        with self.assertRaises(release.ReleaseBlocked):
+            self.run_release("fail")
+        self.merge.assert_not_called()
+
+    def test_timeout_blocks_merge(self):
+        with self.assertRaises(release.ReleaseBlocked):
+            self.run_release("timeout")
+        self.merge.assert_not_called()
+
+    def test_passing_checks_merge(self):
+        self.run_release("pass")
+        self.merge.assert_called_once_with("o", "r", 7, delete_branch=True)
+
+
 class FinishTests(unittest.TestCase):
     def build(self, tmp, auto_merge, auto_release):
         st = RunState("o", "r", 7)
         st.prs = {"r": 5}
         st.models = {k: "m" for k in ("plan", "tests", "implement", "review", "fix")}
-        project = SimpleNamespace(branching="gitflow", develop_branch="develop", default_branch="main")
+        project = SimpleNamespace(
+            branching="gitflow", develop_branch="develop", default_branch="main", review_paths=[]
+        )
         ctx = SimpleNamespace(st=st, project=project, rd=Path(tmp))
-        cfg = SimpleNamespace(auto_merge=auto_merge, auto_release=auto_release, workdir=Path(tmp))
+        cfg = SimpleNamespace(
+            auto_merge=auto_merge, auto_release=auto_release, workdir=Path(tmp), limits=Limits()
+        )
         f = SimpleNamespace(cfg=cfg, _log=lambda s, m: None)
         return st, f, ctx
 
@@ -97,6 +162,23 @@ class FinishTests(unittest.TestCase):
         gh.close_issue.assert_not_called()
         self.assertIn("A human merges the PRs.", gh.comment.call_args.args[3])
         self.assertEqual(st.stage, "done")
+
+    def test_held_files_stop_merge(self):
+        held = ["r/.github/workflows/ci.yml"]
+        with tempfile.TemporaryDirectory() as tmp:
+            st, f, ctx = self.build(tmp, True, True)
+            ctx.project.review_paths = [".github/**"]
+            with mock.patch.object(finish, "gh") as gh, \
+                    mock.patch.object(finish, "held_files", return_value=held), \
+                    mock.patch.object(finish.release, "release") as rel, \
+                    mock.patch.object(finish.state, "save"):
+                finish.run(f, ctx)
+        gh.pr_merge.assert_not_called()
+        gh.close_issue.assert_not_called()
+        rel.assert_not_called()
+        self.assertIn("review_paths", gh.comment.call_args.args[3])
+        self.assertIn("`r/.github/workflows/ci.yml`", gh.comment.call_args.args[3])
+        gh.edit_labels.assert_any_call("o", "r", 5, ["bishop:ready"], [])
 
 
 if __name__ == "__main__":
