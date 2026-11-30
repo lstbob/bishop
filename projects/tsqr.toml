@@ -10,6 +10,12 @@ context_repos = ["tsqr-domain", "tsqr-common", "tsqr-sdlc", "tsqr-deploy"]
 context_files = ["~/dev/tsqr/CLAUDE.md"]
 skip_title_prefixes = ["[Epic]"]
 branching = "gitflow"
+review_paths = [
+  ".github/**",
+  "**/Directory.Packages.props", "**/package.json", "**/package-lock.json", "**/nuget.config",
+  "**/Security/**", "**/Auth/**", "**/Authentication/**", "**/Authorization/**",
+  "infra/**", "e2e/seed/**", "**/appsettings*.json",
+]
 forbidden_added_patterns = ["TODO", "FIXME"]
 
 [[project.gate]]
