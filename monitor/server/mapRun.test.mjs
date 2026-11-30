@@ -56,6 +56,27 @@ test('groupOf done stages', () => {
   assert.equal(groupOf('triaged'), 'Working');
 });
 
+test('a run that waits for a merge is in the group Ready to merge', () => {
+  assert.equal(groupOf('done', true), 'Ready to merge');
+  assert.equal(groupOf('done', false), 'Done');
+  assert.equal(mapRun({ ...sample, stage: 'done', awaiting_merge: true }).group, 'Ready to merge');
+  assert.equal(mapRun({ ...sample, stage: 'done', awaiting_merge: false }).group, 'Done');
+  assert.equal(mapRun({ ...sample, stage: 'done' }).group, 'Done');
+});
+
+test('mapRun maps heldFiles', () => {
+  const held = ['tsqr/.github/workflows/ci.yml'];
+  assert.deepEqual(mapRun({ ...sample, held_files: held }).heldFiles, held);
+  assert.deepEqual(mapRun(sample).heldFiles, []);
+});
+
+test('sortRuns puts Ready to merge after Needs human and before Failed', () => {
+  const failed = mapRun({ ...sample, number: 1, stage: 'failed' });
+  const ready = mapRun({ ...sample, number: 2, stage: 'done', awaiting_merge: true });
+  const human = mapRun({ ...sample, number: 3, stage: 'needs_human' });
+  assert.deepEqual(sortRuns([failed, ready, human]).map((r) => r.number), [3, 2, 1]);
+});
+
 test('sortRuns orders by group then updatedAt desc', () => {
   const a = mapRun({ ...sample, number: 1, stage: 'done' });
   const b = mapRun({ ...sample, number: 2, stage: 'triaged', history: [{ at: '2026-01-01' }] });

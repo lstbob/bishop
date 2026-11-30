@@ -180,6 +180,56 @@ class FinishTests(unittest.TestCase):
         self.assertIn("`r/.github/workflows/ci.yml`", gh.comment.call_args.args[3])
         gh.edit_labels.assert_any_call("o", "r", 5, ["bishop:ready"], [])
 
+    def test_held_files_send_review_needed(self):
+        held = ["r/.github/workflows/ci.yml"]
+        with tempfile.TemporaryDirectory() as tmp:
+            st, f, ctx = self.build(tmp, True, True)
+            f.notify_run = mock.Mock()
+            with mock.patch.object(finish, "gh"), \
+                    mock.patch.object(finish, "held_files", return_value=held), \
+                    mock.patch.object(finish.state, "save"):
+                finish.run(f, ctx)
+        f.notify_run.assert_called_once_with(
+            ctx, "review_needed", "review_needed",
+            "the PR changes files that need a review by a person: r/.github/workflows/ci.yml",
+        )
+        self.assertTrue(st.awaiting_merge)
+        self.assertEqual(st.held_files, held)
+
+    def test_auto_merge_off_sends_review_needed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            st, f, ctx = self.build(tmp, False, False)
+            f.notify_run = mock.Mock()
+            with mock.patch.object(finish, "gh"), mock.patch.object(finish.state, "save"):
+                finish.run(f, ctx)
+        f.notify_run.assert_called_once_with(
+            ctx, "review_needed", "review_needed", "auto_merge is off; a person merges the PR"
+        )
+        self.assertTrue(st.awaiting_merge)
+        self.assertEqual(st.held_files, [])
+
+    def test_merge_sends_done(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            st, f, ctx = self.build(tmp, True, True)
+            f.notify_run = mock.Mock()
+            with mock.patch.object(finish, "gh"), \
+                    mock.patch.object(finish.release, "release", return_value="0.2.0"), \
+                    mock.patch.object(finish.gitops, "ensure_mirror", return_value=Path(tmp)), \
+                    mock.patch.object(finish.state, "save"):
+                finish.run(f, ctx)
+        f.notify_run.assert_called_once_with(
+            ctx, "done", "done", "bishop merged the PRs and released r v0.2.0"
+        )
+        self.assertFalse(st.awaiting_merge)
+
+    def test_notify_error_does_not_fail_the_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            st, f, ctx = self.build(tmp, False, False)
+            f.notify_run = mock.Mock(side_effect=RuntimeError("boom"))
+            with mock.patch.object(finish, "gh"), mock.patch.object(finish.state, "save"):
+                self.assertEqual(finish.run(f, ctx), "ok")
+        self.assertEqual(st.stage, "done")
+
 
 if __name__ == "__main__":
     unittest.main()
