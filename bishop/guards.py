@@ -62,7 +62,15 @@ def tampered(wt: Path, sha: str, test_files: list[str]) -> list[str]:
     if not test_files:
         return []
     out = _git(wt, "diff", "--name-only", sha, "--", *test_files)
-    return [line for line in out.splitlines() if line]
+    return [line for line in out.splitlines() if line and not _ignored_untracked(wt, line)]
+
+
+def _ignored_untracked(wt: Path, path: str) -> bool:
+    ignored = shell.run(["git", "-C", str(wt), "check-ignore", "-q", "--", path], check=False).returncode == 0
+    tracked = shell.run(
+        ["git", "-C", str(wt), "ls-files", "--error-unmatch", "--", path], check=False
+    ).returncode == 0
+    return ignored and not tracked
 
 
 def restore_tests(wt: Path, sha: str, files: list[str], log=None) -> None:

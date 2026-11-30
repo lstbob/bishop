@@ -47,6 +47,7 @@ class Limits:
     max_run_minutes: int = 180
     limit_fallback_wait_minutes: int = 60
     max_security_rounds: int = 2
+    max_sync_rounds: int = 3
     usage_pause_at: float = 0.70
     usage_warn_at: float = 0.60
     usage_probe_minutes: int = 10
@@ -175,6 +176,7 @@ class Project:
     )
     max_story_points: int = 0
     max_diff_lines: int = 1500
+    max_file_mb: float = 5.0
     gates_mode: str = "explicit"
     preset_extend: bool = False
     branching: str = "gitflow"
@@ -295,7 +297,7 @@ FACTORY_KEYS = {
 PROJECT_KEYS = {
     "name", "owner", "repos", "context_repos", "context_files", "default_branch",
     "skip_title_prefixes", "forbidden_added_patterns", "gate", "gates", "test_proof", "board",
-    "skip_labels", "max_story_points", "max_diff_lines", "preset_extend", "spec", "e2e", "graph",
+    "skip_labels", "max_story_points", "max_diff_lines", "max_file_mb", "preset_extend", "spec", "e2e", "graph",
     "branching", "develop_branch", "test_support_globs", "review_paths",
 }
 
@@ -364,7 +366,7 @@ def _parse_project(data: dict, base: Path) -> Project:
         for key in (
             "name", "owner", "repos", "context_repos", "default_branch",
             "skip_title_prefixes", "forbidden_added_patterns", "skip_labels",
-            "max_story_points", "max_diff_lines", "preset_extend", "branching", "develop_branch",
+            "max_story_points", "max_diff_lines", "max_file_mb", "preset_extend", "branching", "develop_branch",
             "test_support_globs", "review_paths",
         )
         if key in data

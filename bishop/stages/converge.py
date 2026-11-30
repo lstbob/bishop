@@ -86,7 +86,13 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
                 "needs_human",
                 f"{last_gate} gate: the fix made no progress" if last_gate else "implement produced no changes",
             )
-        tests_first.tamper_step(f, ctx, data)
+        reverted = tests_first.tamper_step(f, ctx, data)
+        if reverted:
+            f._log(st, "reverted changes to locked test files: " + ", ".join(reverted))
+            st.pending_comments.append(
+                "bishop reverted changes to locked test files: " + ", ".join(f"`{p}`" for p in reverted)
+                + ". A test change goes through `test_issues`."
+            )
         entries, failed = gate_stage.gate_pass(f, ctx)
         st.gates = entries
         state.save(st, ctx.rd)
@@ -109,6 +115,11 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
             raise Stop("needs_human", f"{failed['gate']} gate: the fix made no progress")
         last_sig, last_gate = sig, failed["gate"]
         trigger, findings = f"{failed['gate']} gate failure", failure_findings(failed)
+        if reverted:
+            findings += (
+                "\n\nbishop reverted your changes to locked test files: " + ", ".join(reverted)
+                + ". To change a test, report it in `test_issues` with the reason; a tests agent then changes it."
+            )
     raise Stop("needs_human", f"gates still fail after {max_iter} iterations: {last_gate}")
 
 
@@ -119,6 +130,22 @@ def _fix_comment(n: int, data: dict) -> str:
     return "\n".join(lines)
 
 
+def _repair_test_findings(f, ctx) -> None:
+    st = ctx.st
+    reviews = st.security_reviews if st.findings_kind == "security" else st.reviews
+    if not reviews:
+        return
+    locked = {p for files in st.test_files.values() for p in files}
+    issues = [
+        {"file": x["file"], "reason": f"{x.get('title', '')}: {x.get('fix', '')}"}
+        for x in reviews[-1].get("findings", [])
+        if x.get("file") in locked and x.get("severity") in f.cfg.fix_severities
+    ]
+    if issues:
+        tests_first._repair(f, ctx, issues)
+        f._log(st, f"sent {len(issues)} review findings on test files to the tests agent")
+
+
 def run(f, ctx) -> str:
     st = ctx.st
     if st.findings_text:
@@ -127,6 +154,7 @@ def run(f, ctx) -> str:
         )
         trigger, findings, kind = label, st.findings_text, "review"
         st.findings_text = ""
+        _repair_test_findings(f, ctx)
     else:
         trigger, findings, kind = "implement", "", "implement"
     return loop(f, ctx, trigger, findings, f.cfg.limits.max_converge_iterations, kind)

@@ -156,6 +156,7 @@ TOPOLOGY: list[tuple[str, str, str | None]] = [
     ("pr", "script", "pr_open"),
     ("ci", "script", "ci_passed"),
     ("ci_fix", "model", None),
+    ("sync", "model", None),
     ("finish", "script", None),
 ]
 
@@ -171,7 +172,8 @@ DEFAULT_EDGES = [
     Edge("review", "findings", "converge"), Edge("review", "ok", "security_review"),
     Edge("security_review", "findings", "converge"), Edge("security_review", "ok", "pr"),
     Edge("pr", "ok", "ci"), Edge("ci", "failed", "ci_fix"), Edge("ci_fix", "ok", "ci"),
-    Edge("ci", "ok", "finish"), Edge("finish", "ok", "END"),
+    Edge("ci", "ok", "sync"), Edge("sync", "ok", "finish"), Edge("sync", "updated", "ci"),
+    Edge("finish", "ok", "END"),
 ]
 
 
