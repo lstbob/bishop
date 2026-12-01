@@ -6,7 +6,7 @@ repos = [
   "tsqr-gateway", "tsqr-identity", "tsqr-learning", "tsqr-sdlc", "tsqr-soup-kitchen",
   "tsqr-support", "tsqr-support-ui", "tsqr-tool-lib", "tsqr-ui", "tsqr-e2e",
 ]
-context_repos = ["tsqr-domain", "tsqr-common", "tsqr-sdlc", "tsqr-deploy"]
+context_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy"]
 context_files = ["~/dev/tsqr/CLAUDE.md"]
 skip_title_prefixes = ["[Epic]"]
 branching = "gitflow"
@@ -84,7 +84,10 @@ commit = true
 repo = ""
 features_dir = "tests/TSQR.{sln_name}.E2E/Features"
 hint = "Reqnroll (Gherkin) e2e project in this repo at tests/TSQR.{sln_name}.E2E. API steps call the gateway with HttpClient or Playwright APIRequestContext. If the project does not exist, create it from tsqr-deploy/e2e/templates/dotnet (copy, rename, add to the solution). Tags: @api and @REQ-n. Run with dotnet test --filter Category=e2e."
-needs_repos = ["*"]
+needs_repos = [
+  "tsqr-deploy", "tsqr-autheo", "tsqr-identity", "tsqr-tool-lib", "tsqr-support",
+  "tsqr-soup-kitchen", "tsqr-communities", "tsqr-learning", "tsqr-gateway", "tsqr-ui", "tsqr-support-ui",
+]
 up = ["bash \"$BISHOP_RUN_DIR/tsqr-deploy/e2e/stack-up.sh\""]
 down = ["bash \"$BISHOP_RUN_DIR/tsqr-deploy/e2e/stack-down.sh\""]
 logs = ["docker compose -p \"$BISHOP_COMPOSE_PROJECT\" logs --no-color --tail 300"]
