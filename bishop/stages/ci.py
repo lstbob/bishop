@@ -36,6 +36,21 @@ def run(f, ctx) -> str:
         elapsed = time.time() - start
         failed = [repo for repo, s in summaries.items() if s == "fail"]
         if failed:
+            if st.ci_reruns < limits.max_ci_reruns:
+                repo = failed[0]
+                logs = gh.failed_run_logs(st.owner, repo, ctx.branch_for(repo))
+                reason = gates.infra_reason(logs)
+                if reason and gh.rerun_failed(st.owner, repo, ctx.branch_for(repo)):
+                    st.ci_reruns += 1
+                    f._log(
+                        st,
+                        f"CI failed in {repo} because of the infrastructure ({reason}); "
+                        "running the failed jobs again",
+                    )
+                    state.save(st, ctx.rd)
+                    time.sleep(limits.ci_poll_sec)
+                    start = time.time()
+                    continue
             if st.ci_round >= limits.max_ci_rounds:
                 st.detail = _failure_detail(ctx, failed)
                 raise Stop("needs_human", f"CI still fails after {limits.max_ci_rounds} fix rounds")

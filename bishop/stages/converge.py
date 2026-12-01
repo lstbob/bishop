@@ -68,6 +68,7 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
     st = ctx.st
     last_sig = ""
     last_gate = ""
+    last_failed: dict | None = None
     for n in range(1, max_iter + 1):
         st.iteration += 1
         first = not st.impl
@@ -82,6 +83,8 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
             if kind == "review":
                 _progress(ctx, n, trigger, [], None, data)
                 return "ok"
+            if last_failed:
+                st.detail = failure_findings(last_failed)
             raise Stop(
                 "needs_human",
                 f"{last_gate} gate: the fix made no progress" if last_gate else "implement produced no changes",
@@ -110,16 +113,23 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
             if kind == "review":
                 st.pending_comments.append(_fix_comment(st.review_round, data))
             return "ok"
+        reason = gates.infra_reason(failed.get("tail", ""))
+        if reason:
+            st.detail = failure_findings(failed)
+            raise Stop("needs_human", f"{failed['gate']} gate: infrastructure failure, no fix by an agent: {reason}")
         sig = gates.signature(failed["gate"], failed["cmd"], failed["tail"], ctx.rd)
         if sig == last_sig:
+            st.detail = failure_findings(failed)
             raise Stop("needs_human", f"{failed['gate']} gate: the fix made no progress")
-        last_sig, last_gate = sig, failed["gate"]
+        last_sig, last_gate, last_failed = sig, failed["gate"], failed
         trigger, findings = f"{failed['gate']} gate failure", failure_findings(failed)
         if reverted:
             findings += (
                 "\n\nbishop reverted your changes to locked test files: " + ", ".join(reverted)
                 + ". To change a test, report it in `test_issues` with the reason; a tests agent then changes it."
             )
+    if last_failed:
+        st.detail = failure_findings(last_failed)
     raise Stop("needs_human", f"gates still fail after {max_iter} iterations: {last_gate}")
 
 

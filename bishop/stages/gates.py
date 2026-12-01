@@ -106,13 +106,20 @@ def _start_stack(f, ctx, gate) -> tuple[dict[str, str], dict | None]:
     _ensure_needs(f, ctx, gate)
     extra: dict[str, str] = {}
     for cmd in e2e.up:
-        start = time.time()
-        code, out = shell.run_shell(cmd, _gate_wt(ctx, gate), e2e.timeout_sec, env=_env(ctx, gate, extra))
-        extra.update(gates.parse_env_lines(out))
+        retried = 0
+        while True:
+            start = time.time()
+            code, out = shell.run_shell(cmd, _gate_wt(ctx, gate), e2e.timeout_sec, env=_env(ctx, gate, extra))
+            extra.update(gates.parse_env_lines(out))
+            if code == 0 or retried >= f.cfg.limits.e2e_up_retries:
+                break
+            retried += 1
+            f._log(ctx.st, f"gate e2e-up: start failed, try {retried + 1}")
+            _stop_stack(ctx, gate, extra)
         if code != 0:
             return extra, {
                 "gate": "e2e-up", "cmd": cmd, "code": code, "tail": shell.tail(out, 150),
-                "seconds": round(time.time() - start, 1),
+                "seconds": round(time.time() - start, 1), "retried": retried,
             }
     return extra, None
 
