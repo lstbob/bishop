@@ -113,7 +113,8 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
             if kind == "review":
                 st.pending_comments.append(_fix_comment(st.review_round, data))
             return "ok"
-        reason = gates.infra_reason(failed.get("tail", ""))
+        extra = ctx.e2e.infra_patterns if failed["gate"].startswith("e2e") else None
+        reason = gates.infra_reason(failed.get("tail", ""), extra)
         if reason:
             st.detail = failure_findings(failed)
             raise Stop("needs_human", f"{failed['gate']} gate: infrastructure failure, no fix by an agent: {reason}")

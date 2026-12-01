@@ -96,9 +96,9 @@ def failure_excerpt(out: str, max_lines: int = 80, context: int = 2) -> str:
     return "\n".join(picked)
 
 
-def infra_reason(out: str) -> str:
+def infra_reason(out: str, extra: list[str] | None = None) -> str:
     for line in (out or "").splitlines():
-        if INFRA_LINE.search(line):
+        if INFRA_LINE.search(line) or any(re.search(p, line) for p in extra or []):
             return line.strip()[:200]
     return ""
 

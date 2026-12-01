@@ -1,3 +1,5 @@
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -5,11 +7,15 @@ from types import SimpleNamespace
 from unittest import mock
 
 from bishop import gates, gh, pipeline
+from bishop.config import load_config
 from bishop.graph import Stop
 from bishop.state import RunState
 from bishop.stages import ci, converge
 from bishop.stages import gates as gate_stage
 from tests.test_converge import Harness, entry
+
+ROOT = Path(__file__).resolve().parent.parent
+STACK_TAIL = "stack-up: no deploy .env at /x; set BISHOP_DEPLOY_ENV"
 
 
 class InfraReasonTests(unittest.TestCase):
@@ -31,10 +37,19 @@ class InfraReasonTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(gates.infra_reason(text), "")
 
+    def test_project_patterns_extend_the_built_in_ones(self):
+        self.assertEqual(gates.infra_reason(STACK_TAIL), "")
+        self.assertEqual(gates.infra_reason(STACK_TAIL, extra=["^stack-up: "]), STACK_TAIL)
+
+    def test_project_patterns_keep_the_built_in_ones(self):
+        line = "Cannot connect to the Docker daemon at x"
+        self.assertEqual(gates.infra_reason(line, extra=["^stack-up: "]), line)
+
 
 class InfraHarness(Harness):
     def __init__(self, tmp, results):
         super().__init__(tmp, results)
+        self.ctx.e2e = SimpleNamespace(infra_patterns=[])
         self.agent_calls = 0
 
     def patches(self):
@@ -56,11 +71,69 @@ class LoopInfraTests(unittest.TestCase):
         self.assertEqual(h.agent_calls, 1)
         self.assertTrue(h.ctx.st.detail)
 
+    def test_project_pattern_stops_an_e2e_gate(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = InfraHarness(d, [entry("e2e-up", STACK_TAIL)])
+            h.ctx.e2e.infra_patterns = ["^stack-up: "]
+            with self.assertRaises(Stop) as caught:
+                h.run()
+        self.assertEqual(caught.exception.stage, "needs_human")
+        self.assertIn("infrastructure failure", caught.exception.reason)
+        self.assertEqual(h.agent_calls, 1)
+
+    def test_project_pattern_does_not_apply_to_other_gates(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = InfraHarness(d, [entry("unit", STACK_TAIL), None])
+            h.ctx.e2e.infra_patterns = ["^stack-up: "]
+            self.assertEqual(h.run(), "ok")
+        self.assertEqual(h.agent_calls, 2)
+
     def test_product_failure_calls_the_fix_agent(self):
         with tempfile.TemporaryDirectory() as d:
             h = InfraHarness(d, [entry(tail="error CS1002"), None])
             self.assertEqual(h.run(), "ok")
         self.assertEqual(h.agent_calls, 2)
+
+
+class PrepareEnvCommandTests(unittest.TestCase):
+    def run_up(self, tmp, deploy_env, script):
+        root = Path(tmp)
+        (root / "rt").mkdir()
+        if script is not None:
+            path = root / "tsqr-deploy" / "e2e" / "ci-prepare.sh"
+            path.parent.mkdir(parents=True)
+            path.write_text(script)
+            path.chmod(0o755)
+        cfg = load_config(ROOT / "cloud" / "config.toml")
+        cmd = cfg.e2e_for(cfg.projects[0], "tsqr-support").up[0]
+        env = {
+            **os.environ, "BISHOP_RUN_DIR": tmp, "BISHOP_RUN_ID": "t1",
+            "RUNNER_TEMP": str(root / "rt"), "BISHOP_DEPLOY_ENV": deploy_env,
+        }
+        return subprocess.run(["bash", "-c", cmd], env=env, capture_output=True, text=True)
+
+    def test_existing_env_file_is_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            existing = Path(d) / "existing.env"
+            existing.write_text("A=1")
+            done = self.run_up(d, str(existing), None)
+        self.assertEqual(done.returncode, 0)
+        self.assertEqual(done.stdout, "")
+
+    def test_missing_env_file_is_prepared(self):
+        script = '#!/bin/sh\necho "X=1" > "$2"\n'
+        with tempfile.TemporaryDirectory() as d:
+            done = self.run_up(d, str(Path(d) / "missing.env"), script)
+            out = Path(d) / "rt" / "bishop-e2e-t1.env"
+            self.assertEqual(done.returncode, 0)
+            self.assertEqual(done.stdout, f"BISHOP_ENV BISHOP_DEPLOY_ENV={out}\n")
+            self.assertTrue(out.exists())
+
+    def test_failed_prepare_prints_no_env_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            done = self.run_up(d, str(Path(d) / "missing.env"), "#!/bin/sh\nexit 1\n")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertNotIn("BISHOP_ENV", done.stdout)
 
 
 class StartStackTests(unittest.TestCase):

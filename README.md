@@ -98,7 +98,7 @@ A failing test means that the product code is wrong. Every agent gets this rule 
 - The reviewer reports a weakened or tagged test as a `blocker`.
 - Review findings on locked test files go to the tests agent. A change that the guard reverts is reported to the agent and on the PR.
 
-bishop does not call an agent for a failure of the infrastructure. Code looks for known signs in the output of a gate or of a CI job: Docker, network, registry, rate limit, and credential errors. For such a gate failure the run stops with `needs_human`, and the stop comment shows the output. The start of the e2e stack runs again one time first (`e2e_up_retries`). For such a CI failure bishop runs the failed jobs again one time (`max_ci_reruns`) before the fix agent.
+bishop does not call an agent for a failure of the infrastructure. Code looks for known signs in the output of a gate or of a CI job: Docker, network, registry, rate limit, and credential errors. For such a gate failure the run stops with `needs_human`, and the stop comment shows the output. A project can add its own signs with `infra_patterns` in `[project.e2e]`. The start of the e2e stack runs again one time first (`e2e_up_retries`). For such a CI failure bishop runs the failed jobs again one time (`max_ci_reruns`) before the fix agent.
 
 ## Models by complexity
 
@@ -178,7 +178,7 @@ To run the dashboard as a service too, copy `contrib/bishop-monitor.service` to 
 
 `bishop init` detects .NET, Node, Python, Go, Rust, Maven and Gradle and writes preset gates. Set `gates = "auto"` to use the presets.
 
-The `[project.e2e]` table sets the e2e suite. `repo` sets the repository that holds the suite. An empty value means the suite is in the same repo. Each repo can override any key in `[project.e2e.repos."<repo>"]`. Lists replace the default and `env` merges. Set `enabled = false` to turn e2e off for a repo. The text `{repo}` and `{sln_name}` (the solution name of the repo) work in `features_dir`, `hint` and the commands. `up` starts the stack and prints lines `BISHOP_ENV KEY=VALUE`. `down` stops the stack. `api` and `ui` run the tagged tests.
+The `[project.e2e]` table sets the e2e suite. `repo` sets the repository that holds the suite. An empty value means the suite is in the same repo. Each repo can override any key in `[project.e2e.repos."<repo>"]`. Lists replace the default and `env` merges. Set `enabled = false` to turn e2e off for a repo. The text `{repo}` and `{sln_name}` (the solution name of the repo) work in `features_dir`, `hint` and the commands. `up` starts the stack and prints lines `BISHOP_ENV KEY=VALUE`. `down` stops the stack. `api` and `ui` run the tagged tests. `infra_patterns` is a list of regular expressions. A line of the e2e output that matches one of them is an infrastructure failure: bishop stops the run and calls no agent.
 
 ```toml
 [project.e2e]
@@ -365,6 +365,8 @@ Limits of the cloud watcher:
 3. A run uses the code that it started with. To use a new bishop version at once, cancel the active run and start the workflow by hand.
 4. The cloud watcher measures the Claude usage with its own token. Its numbers can be different from the numbers of a local watcher.
 5. GitHub can delay or drop scheduled runs. The chain does not depend on the schedule.
+
+The e2e stack needs an env file. The tsqr project starts it in two steps: if the file in `BISHOP_DEPLOY_ENV` does not exist, the first command writes one with `tsqr-deploy/e2e/ci-prepare.sh` into the temp folder of the runner (`RUNNER_TEMP`), outside the work folder that the cache keeps. The file holds generated secrets, so it must not go into the cache.
 
 ## Trusted issues
 
