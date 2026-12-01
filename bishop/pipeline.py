@@ -439,7 +439,7 @@ class Factory:
 
     def call(
         self, ctx: Ctx, *, role: str, model: str, prompt: str, schema: dict, log_name: str,
-        read_only: bool, extra: dict | None = None, suffix: str = "",
+        read_only: bool, extra: dict | None = None, suffix: str = "", session: str = "",
     ) -> agent.AgentResult:
         text = prompts.render(prompt, **self.values(ctx, **(extra or {}))) + suffix
         self._check_stop(ctx)
@@ -448,11 +448,15 @@ class Factory:
             raise Stop("waiting", "paused: " + gate.reason)
         if self.daily_budget_used():
             raise Stop("waiting", f"the daily budget of ${self.cfg.max_cost_usd_per_day:.2f} is used")
+        keep = bool(session) and getattr(self.cfg.agent, "reuse_session", False)
+        prior = (ctx.st.sessions.get(session) or {}) if keep else {}
         try:
             result = agent.call(
                 cfg=self.cfg, role=role, model=model, prompt=text, schema=schema, cwd=ctx.wt,
                 add_dirs=[ctx.rd], read_only=read_only, log_path=ctx.rd / "logs" / f"{log_name}.json",
                 timeout=self.cfg.limits.stage_timeout_sec,
+                persist=keep, resume=prior.get("id", "") if prior.get("model") == model else "",
+                stage=session if keep else "",
             )
         except agent.UsageLimit as limit:
             reset = limit.reset_at or self.now() + timedelta(
@@ -468,10 +472,16 @@ class Factory:
             usage.save_snapshot(self.cfg.workdir, result.usage)
         self._check_stop(ctx)
         ctx.st.cost_usd += result.cost_usd
+        if keep and result.session_id:
+            ctx.st.sessions[session] = {"id": result.session_id, "model": model}
+        tokens = result.tokens or {}
         ledger.append(self.cfg.workdir, {
             "at": datetime.now().isoformat(timespec="seconds"),
             "ref": f"{ctx.st.owner}/{ctx.st.repo}#{ctx.st.number}",
             "role": role, "model": model, "cost_usd": result.cost_usd,
+            "input_tokens": tokens.get("input", 0), "output_tokens": tokens.get("output", 0),
+            "cache_read_tokens": tokens.get("cache_read", 0), "cache_write_tokens": tokens.get("cache_write", 0),
+            "turns": result.turns, "seconds": round(result.seconds, 1), "resumed": result.resumed,
         })
         limit = self.cfg.limits.max_cost_usd_per_issue
         if limit and ctx.st.cost_usd > limit:
@@ -810,9 +820,10 @@ class Factory:
         try:
             while True:
                 self._retry_by_label()
+                refs = self._tagged_refs()
                 limits = self.cfg.limits
                 snap = usage.load_snapshot(self.cfg.workdir)
-                if snap is None or usage.age_minutes(snap, self.now()) >= limits.usage_probe_minutes:
+                if refs and (snap is None or usage.age_minutes(snap, self.now()) >= limits.usage_probe_minutes):
                     fresh = usage.probe(self.cfg.agent.claude_bin, self.cfg.workdir, log=self._log_plain)
                     if fresh:
                         usage.save_snapshot(self.cfg.workdir, fresh)
@@ -837,7 +848,6 @@ class Factory:
                     if not pause(interval):
                         return True
                     continue
-                refs = self._tagged_refs()
                 if refs:
                     refs, wake = self._split_limit_waits(refs)
                     if not refs and wake:

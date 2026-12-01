@@ -86,6 +86,10 @@ def commit_all(wt: Path, subject: str, body: str, trailer: str) -> str:
         parts.append(body.strip())
     parts.append(trailer)
     shell.run(["git", "-C", str(wt), "commit", "-F", "-"], input="\n\n".join(parts) + "\n")
+    return head_sha(wt)
+
+
+def head_sha(wt: Path) -> str:
     return shell.run(["git", "-C", str(wt), "rev-parse", "HEAD"]).stdout.strip()
 
 

@@ -138,6 +138,14 @@ def cmd_improve(cfg: Config, args: argparse.Namespace) -> int:
 def cmd_cost(cfg: Config, args: argparse.Namespace) -> int:
     summary = ledger.summary(cfg.workdir)
     print(f"today ${summary['today']:.2f}  total ${summary['total']:.2f}")
+    if args.by:
+        rows = [[
+            r["key"], str(r["calls"]), f"${r['cost']:.2f}", f"{r['cache_write'] / 1000:.0f}",
+            f"{r['cache_read'] / 1000:.0f}", f"{r['output'] / 1000:.0f}", str(r["turns"]),
+        ] for r in ledger.breakdown(cfg.workdir, args.by)]
+        header = [args.by, "calls", "cost", "cache write k", "cache read k", "output k", "turns"]
+        print(_table([header] + rows))
+        return 0
     top = sorted(summary["by_ref"].items(), key=lambda item: item[1], reverse=True)[:20]
     if top:
         print(_table([["ref", "cost"]] + [[ref, f"${cost:.2f}"] for ref, cost in top]))
@@ -489,7 +497,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="show the groups that are due")
     p.add_argument("--sig", default="", help="select the group with this signature prefix")
     p.add_argument("--force", action="store_true", help="with --sig, also select a group that is not due")
-    sub.add_parser("cost", help="show the spent budget from the ledger")
+    p = sub.add_parser("cost", help="show the spent budget from the ledger")
+    p.add_argument("--by", choices=["role", "model", "ref"], help="show the cost and the tokens for each role, model or ref")
     sub.add_parser("status", help="show all run states")
     sub.add_parser("labels", help="create the bishop labels in every repo")
     p = sub.add_parser("clean", help="remove worktrees and run folder")

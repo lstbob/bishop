@@ -281,7 +281,7 @@ class CostCliTests(unittest.TestCase):
             ledger.append(Path(d), {"at": "2000-01-01T00:00:00", "ref": "o/r#1", "cost_usd": 2})
             ledger.append(Path(d), {"at": "2000-01-01T00:00:00", "ref": "o/r#2", "cost_usd": 3})
             with mock.patch("builtins.print") as out:
-                cli.cmd_cost(SimpleNamespace(workdir=Path(d)), None)
+                cli.cmd_cost(SimpleNamespace(workdir=Path(d)), SimpleNamespace(by=None))
             lines = [c.args[0] for c in out.call_args_list]
             self.assertEqual(lines[0], "today $0.00  total $5.00")
             self.assertTrue(lines[1].splitlines()[1].startswith("o/r#2"))

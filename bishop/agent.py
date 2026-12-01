@@ -6,7 +6,7 @@ import json
 import os
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from bishop import shell, usage
 from bishop.config import Config
 
+NO_SESSION = "No conversation found"
 ROLE_PREAMBLE = (
     "You are the {role} stage of bishop, an unattended software factory. "
     "No human reads your messages during the run. Never ask questions; decide, "
@@ -33,6 +34,10 @@ class AgentResult:
     session_id: str
     raw: dict
     usage: usage.Snapshot | None = None
+    tokens: dict = field(default_factory=dict)
+    turns: int = 0
+    seconds: float = 0.0
+    resumed: bool = False
 
 
 class AgentError(RuntimeError):
@@ -230,6 +235,15 @@ SECURITY_SCHEMA["properties"]["findings"]["items"]["properties"]["category"] = {
     "type": "string", "enum": _CATEGORIES,
 }
 
+RATE_SCHEMA = {
+    "type": "object",
+    "required": ["complexity", "reason"],
+    "properties": {
+        "complexity": {"type": "string", "enum": ["simple", "medium", "complex"]},
+        "reason": {"type": "string"},
+    },
+}
+
 FIX_SCHEMA = {
     "type": "object",
     "required": ["status", "summary", "commit_subject", "addressed", "not_addressed", "next_steps"],
@@ -264,54 +278,83 @@ def call(
     read_only: bool,
     log_path: Path,
     timeout: int,
+    resume: str = "",
+    persist: bool = False,
+    stage: str = "",
 ) -> AgentResult:
-    cmd = [
+    base = [
         cfg.agent.claude_bin, "-p", "--model", model,
         "--output-format", "stream-json", "--verbose", "--json-schema", json.dumps(schema),
         "--permission-mode", cfg.agent.permission_mode, "--permission-prompts", "none",
-        "--effort", cfg.agent.effort, "--no-session-persistence",
-        "--append-system-prompt", ROLE_PREAMBLE.format(role=role),
+        "--effort", cfg.effort_for(role),
+        "--append-system-prompt", ROLE_PREAMBLE.format(role=stage or role),
     ]
+    if not persist:
+        base.append("--no-session-persistence")
     for d in add_dirs:
-        cmd += ["--add-dir", str(d)]
+        base += ["--add-dir", str(d)]
     if cfg.limits.max_budget_usd > 0:
-        cmd += ["--max-budget-usd", str(cfg.limits.max_budget_usd)]
+        base += ["--max-budget-usd", str(cfg.limits.max_budget_usd)]
     if read_only:
-        cmd += ["--disallowedTools", "Edit", "Write", "NotebookEdit",
-                "Bash(git push*)", "Bash(git commit*)", "Bash(gh *)"]
+        base += ["--disallowedTools", "Edit", "Write", "NotebookEdit",
+                 "Bash(git push*)", "Bash(git commit*)", "Bash(gh *)"]
     else:
-        cmd += ["--disallowedTools", "Bash(git push*)", "Bash(git commit*)", "Bash(gh *)"]
+        base += ["--disallowedTools", "Bash(git push*)", "Bash(git commit*)", "Bash(gh *)"]
 
     env = {**os.environ, "BISHOP_ROLE": role}
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        proc = shell.run(cmd, cwd=cwd, input=prompt, timeout=timeout, check=False, env=env)
-    except subprocess.TimeoutExpired as exc:
-        log_path.write_text(f"timed out after {timeout}s\n")
-        raise AgentError(f"{role} agent timed out after {timeout}s") from exc
 
-    log_path.write_text(proc.stdout if proc.stdout else (proc.stderr or ""))
-    failure = f"{role} agent failed: "
+    def attempt(session: str) -> AgentResult:
+        cmd = base + ["--resume", session] if session else base
+        try:
+            proc = shell.run(cmd, cwd=cwd, input=prompt, timeout=timeout, check=False, env=env)
+        except subprocess.TimeoutExpired as exc:
+            log_path.write_text(f"timed out after {timeout}s\n")
+            raise AgentError(f"{role} agent timed out after {timeout}s") from exc
 
-    def fail(detail: str) -> AgentError:
-        found = find_usage_limit(
-            [proc.stdout or "", proc.stderr or ""], cfg.limits.limit_fallback_wait_minutes,
-            datetime.now().astimezone(),
+        log_path.write_text(proc.stdout if proc.stdout else (proc.stderr or ""))
+        failure = f"{role} agent failed: "
+
+        def fail(detail: str) -> AgentError:
+            found = find_usage_limit(
+                [proc.stdout or "", proc.stderr or ""], cfg.limits.limit_fallback_wait_minutes,
+                datetime.now().astimezone(),
+            )
+            return found or AgentError(failure + shell.tail(detail, 30))
+
+        if proc.returncode != 0:
+            raise fail(proc.stderr or proc.stdout or "")
+        raw, snapshot = parse_output(proc.stdout)
+        if raw is None:
+            raise fail(proc.stdout or proc.stderr or "")
+        if raw.get("is_error") or not isinstance(raw.get("structured_output"), dict):
+            raise fail(proc.stdout or "")
+        u = raw.get("usage") or {}
+        return AgentResult(
+            data=raw["structured_output"],
+            text=raw.get("result", ""),
+            cost_usd=float(raw.get("total_cost_usd") or 0),
+            session_id=raw.get("session_id", ""),
+            raw=raw,
+            usage=snapshot,
+            tokens={
+                "input": int(u.get("input_tokens") or 0),
+                "output": int(u.get("output_tokens") or 0),
+                "cache_read": int(u.get("cache_read_input_tokens") or 0),
+                "cache_write": int(u.get("cache_creation_input_tokens") or 0),
+            },
+            turns=int(raw.get("num_turns") or 0),
+            seconds=float(raw.get("duration_ms") or 0) / 1000,
+            resumed=bool(session),
         )
-        return found or AgentError(failure + shell.tail(detail, 30))
 
-    if proc.returncode != 0:
-        raise fail(proc.stderr or proc.stdout or "")
-    raw, snapshot = parse_output(proc.stdout)
-    if raw is None:
-        raise fail(proc.stdout or proc.stderr or "")
-    if raw.get("is_error") or not isinstance(raw.get("structured_output"), dict):
-        raise fail(proc.stdout or "")
-    return AgentResult(
-        data=raw["structured_output"],
-        text=raw.get("result", ""),
-        cost_usd=float(raw.get("total_cost_usd") or 0),
-        session_id=raw.get("session_id", ""),
-        raw=raw,
-        usage=snapshot,
-    )
+    if not resume:
+        return attempt("")
+    try:
+        return attempt(resume)
+    except UsageLimit:
+        raise
+    except AgentError as exc:
+        if NO_SESSION not in str(exc):
+            raise
+        return attempt("")
