@@ -307,7 +307,7 @@ A loop also stops when a fix makes no progress.
 The workflow `.github/workflows/bishop-cloud.yml` runs bishop in GitHub Actions, so the local computer can be off.
 The target repositories get no bishop files.
 
-1. Every 10 minutes, the workflow runs `bishop watch --once` with `cloud/config.toml`.
+1. Every 5 minutes, the workflow runs `bishop watch --once` with `cloud/config.toml`.
 2. The workflow keeps the work folder (`~/.bishop`) between runs with `actions/cache`. Build outputs (`bin`, `obj`, `node_modules`) are not kept.
 3. Only one workflow run works at a time (`concurrency: bishop-cloud`).
 
