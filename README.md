@@ -300,16 +300,33 @@ When the watcher sees `max_consecutive_failures` failed or stopped runs in a row
 Start it again with `bishop watch --reset-circuit`.
 A loop also stops when a fix makes no progress.
 
-## Use it in CI
+## Run it in the cloud
 
-`contrib/github-actions/bishop.yml` is a workflow template for continuous integration (CI). Copy it to `.github/workflows/` in a target repository. It runs bishop when somebody adds the `bishop` label to an issue.
+The workflow `.github/workflows/bishop-cloud.yml` runs bishop in GitHub Actions, so the local computer can be off.
+The target repositories get no bishop files.
+
+1. Every 10 minutes, the workflow runs `bishop watch --once` with `cloud/config.toml`.
+2. The workflow keeps the work folder (`~/.bishop`) between runs with `actions/cache`. Build outputs (`bin`, `obj`, `node_modules`) are not kept.
+3. Only one workflow run works at a time (`concurrency: bishop-cloud`).
+
+Add these secrets to the `lstbob/bishop` repository:
+
+1. `BISHOP_GH_TOKEN`: a token with repo and workflow scopes on the target repositories. bishop also uses this token for GitHub Packages.
+2. `CLAUDE_CODE_OAUTH_TOKEN`: the token from `claude setup-token`.
+
+The factory setting `executor` decides which watcher runs an issue:
+
+| `executor` | Issues it runs |
+|---|---|
+| `any` (default) | All labeled issues |
+| `cloud` | Labeled issues without the label `bishop:local` |
+| `local` | Labeled issues with the label `bishop:local` |
+
+With `cloud` or `local`, a watcher skips an issue in progress, paused or in spec review when it has no run state for it. Another watcher owns that run.
+
+To reset an open circuit in the cloud, start the workflow by hand with `reset_circuit` set.
 
 Warning: the agents run commands on the runner. Use a token with the smallest scope that works.
-
-Add these two secrets to the target repository:
-
-1. `BISHOP_GH_TOKEN`: a token with repo and workflow scopes. bishop also uses this token for GitHub Packages.
-2. `CLAUDE_CODE_OAUTH_TOKEN`: the token from `claude setup-token`.
 
 ## Labels
 
@@ -324,6 +341,7 @@ Add these two secrets to the target repository:
 | `bishop:failed` | An error occurred. The comment gives the stage and the run folder. |
 | `bishop:spec-review` | The spec waits for review. |
 | `bishop:spec-approved` | A human approved the spec. The run continues. |
+| `bishop:local` | Run this issue only on the local bishop watcher. |
 
 ## Design sources
 

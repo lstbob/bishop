@@ -1,0 +1,33 @@
+# Config for the scheduled workflow .github/workflows/bishop-cloud.yml.
+include = ["../projects/tsqr.toml"]
+
+[factory]
+workdir = "~/.bishop"
+executor = "cloud"
+max_parallel = 1
+trigger_label = "bishop"
+auto_merge = true
+auto_release = true
+
+[models]
+plan = "sonnet"
+plan_escalate = "opus"
+
+[models.tiers.medium]
+review = "sonnet"
+security = "sonnet"
+
+[agent]
+permission_mode = "auto"
+effort = "high"
+
+[notify]
+on = ["needs_human", "failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause", "improve_pr", "improve_merged", "review_needed"]
+github_repo = "lstbob/bishop"
+workflow = "notify.yml"
+assignee = "lstbob"
+
+[improve]
+enabled = true
+harness_repo = "lstbob/bishop"
+verify = { "lstbob/bishop" = ["python3 -m unittest discover -s tests -q"] }

@@ -14,7 +14,7 @@ from bishop.state import RunState
 
 def make_factory(workdir, **over):
     cfg = SimpleNamespace(
-        workdir=Path(workdir), max_parallel=2, trigger_label="bishop",
+        workdir=Path(workdir), max_parallel=2, trigger_label="bishop", executor="any",
         max_cost_usd_per_day=over.get("day", 150.0),
         max_consecutive_failures=over.get("failures", 3),
         limits=Limits(), notify=Notify(), improve=Improve(), projects=[SimpleNamespace(owner="o", repos=["r"])],

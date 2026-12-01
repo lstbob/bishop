@@ -211,6 +211,7 @@ class Config:
     max_cost_usd_per_day: float = 150.0
     max_consecutive_failures: int = 3
     improve: Improve = field(default_factory=Improve)
+    executor: str = "any"
 
     def project_for(self, owner: str, repo: str) -> Project:
         for project in self.projects:
@@ -293,8 +294,9 @@ DEFAULT_FOOTER = "🤖 Generated with [Claude Code](https://claude.com/claude-co
 FACTORY_KEYS = {
     "workdir", "max_parallel", "trigger_label", "auto_merge", "auto_release",
     "fix_severities", "commit_trailer", "pr_footer", "max_cost_usd_per_day",
-    "max_consecutive_failures",
+    "max_consecutive_failures", "executor",
 }
+EXECUTORS = ("any", "local", "cloud")
 PROJECT_KEYS = {
     "name", "owner", "repos", "context_repos", "context_files", "default_branch",
     "skip_title_prefixes", "forbidden_added_patterns", "gate", "gates", "test_proof", "board",
@@ -417,6 +419,9 @@ def load_config(path: Path | None) -> Config:
         raise ValueError("limits: usage_warn_at and usage_pause_at must satisfy 0 < warn <= pause <= 1")
     if int(factory.get("max_parallel", 2)) not in (1, 2, 3):
         raise ValueError("factory: max_parallel must be 1, 2 or 3")
+    executor = factory.get("executor", "any")
+    if executor not in EXECUTORS:
+        raise ValueError("factory: executor must be any, local or cloud")
     agent = _fill("agent", AgentCfg, dict(data.get("agent", {})))
     notify = _fill("notify", Notify, dict(data.get("notify", {})))
     bad = [e for e in notify.on if e not in NOTIFY_EVENTS]
@@ -462,4 +467,5 @@ def load_config(path: Path | None) -> Config:
         max_cost_usd_per_day=float(factory.get("max_cost_usd_per_day", 150.0)),
         max_consecutive_failures=int(factory.get("max_consecutive_failures", 3)),
         improve=improve,
+        executor=executor,
     )

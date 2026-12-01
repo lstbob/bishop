@@ -47,7 +47,7 @@ class UsageLimitParseTests(unittest.TestCase):
 
 def factory(workdir, **over):
     cfg = SimpleNamespace(
-        workdir=Path(workdir), max_parallel=1, trigger_label="bishop",
+        workdir=Path(workdir), max_parallel=1, trigger_label="bishop", executor="any",
         max_cost_usd_per_day=0, max_consecutive_failures=3, limits=Limits(),
         notify=over.get("notify", Notify()), projects=[SimpleNamespace(owner="o", repos=["r"])],
         fix_severities=["blocker", "major", "minor"],
