@@ -133,6 +133,41 @@ class UsageLimitFlowTests(unittest.TestCase):
                 f.watch(300, False)
             self.assertEqual(sleeps, [1800.0])
 
+    def test_watch_for_stops_at_deadline(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = factory(d)
+            clock = [NOW]
+            f.now = lambda: clock[0]
+            sleeps = []
+
+            def advance(seconds):
+                sleeps.append(seconds)
+                clock[0] += timedelta(seconds=seconds)
+
+            with mock.patch.object(gh, "list_labeled", return_value=[]), \
+                    mock.patch.object(f, "_follow_up"), \
+                    mock.patch.object(pipeline.improve, "tick"), \
+                    mock.patch.object(pipeline.time, "sleep", side_effect=advance):
+                self.assertTrue(f.watch(120, False, for_minutes=5))
+            self.assertEqual(sleeps, [120, 120])
+
+    def test_watch_for_zero_has_no_deadline(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = factory(d)
+            sleeps = []
+
+            def stop_after(seconds):
+                sleeps.append(seconds)
+                if len(sleeps) == 3:
+                    raise KeyboardInterrupt
+
+            with mock.patch.object(gh, "list_labeled", return_value=[]), \
+                    mock.patch.object(f, "_follow_up"), \
+                    mock.patch.object(pipeline.improve, "tick"), \
+                    mock.patch.object(pipeline.time, "sleep", side_effect=stop_after):
+                f.watch(120, False)
+            self.assertEqual(sleeps, [120, 120, 120])
+
     def test_cli_waits_and_reruns(self):
         results = [RunState("o", "r", 1, stage="waiting")]
         results[0].resume_after = (NOW + timedelta(minutes=5)).isoformat()
