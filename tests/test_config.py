@@ -185,6 +185,24 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(len(project.repos), 15)
         self.assertEqual(project.board.number, 4)
 
+    def test_tsqr_e2e_prepares_the_env_file(self):
+        cfg = load_config(ROOT / "cloud" / "config.toml")
+        e2e = cfg.e2e_for(cfg.projects[0], "tsqr-support")
+        self.assertEqual(len(e2e.up), 2)
+        self.assertIn("ci-prepare.sh", e2e.up[0])
+        self.assertIn("RUNNER_TEMP", e2e.up[0])
+        self.assertTrue(e2e.up[1].endswith('stack-up.sh"'))
+        self.assertEqual(e2e.infra_patterns, ["^stack-up: ", "^ci-prepare: "])
+
+    def test_invalid_infra_pattern(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "projects").mkdir()
+            (root / "bishop.toml").write_text(MAIN.format(work=d))
+            (root / "projects" / "p.toml").write_text(PROJECT + '\n[project.e2e]\ninfra_patterns = ["("]\n')
+            with self.assertRaisesRegex(ValueError, "e2e.infra_patterns: invalid pattern"):
+                load_config(root / "bishop.toml")
+
 
 if __name__ == "__main__":
     unittest.main()

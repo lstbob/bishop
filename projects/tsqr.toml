@@ -88,12 +88,16 @@ needs_repos = [
   "tsqr-deploy", "tsqr-autheo", "tsqr-identity", "tsqr-tool-lib", "tsqr-support",
   "tsqr-soup-kitchen", "tsqr-communities", "tsqr-learning", "tsqr-gateway", "tsqr-ui", "tsqr-support-ui",
 ]
-up = ["bash \"$BISHOP_RUN_DIR/tsqr-deploy/e2e/stack-up.sh\""]
+up = [
+  "f=\"${BISHOP_DEPLOY_ENV:-}\"; [ -f \"$f\" ] && exit 0; out=\"${RUNNER_TEMP:-/tmp}/bishop-e2e-$BISHOP_RUN_ID.env\"; bash \"$BISHOP_RUN_DIR/tsqr-deploy/e2e/ci-prepare.sh\" \"$BISHOP_RUN_DIR\" \"$out\" && echo \"BISHOP_ENV BISHOP_DEPLOY_ENV=$out\"",
+  "bash \"$BISHOP_RUN_DIR/tsqr-deploy/e2e/stack-up.sh\"",
+]
 down = ["bash \"$BISHOP_RUN_DIR/tsqr-deploy/e2e/stack-down.sh\""]
 logs = ["docker compose -p \"$BISHOP_COMPOSE_PROJECT\" logs --no-color --tail 300"]
 api = ["sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); [ -n \"$sln\" ] || { echo \"bishop: no .sln or .slnx file at the repo root or one level down\" >&2; exit 2; }; dotnet test \"$sln\" --nologo -v q --logger \"console;verbosity=normal\" --filter \"Category=e2e\""]
 ui = []
 timeout_sec = 3000
+infra_patterns = ["^stack-up: ", "^ci-prepare: "]
 env = { BISHOP_DEPLOY_ENV = "~/dev/tsqr/tsqr-deploy/.env" }
 
 [project.e2e.repos."tsqr-ui"]
