@@ -174,7 +174,7 @@ def _usage_line(cfg: Config) -> str:
 
 def cmd_usage(cfg: Config, args: argparse.Namespace) -> int:
     if args.refresh:
-        fresh = usage.probe(cfg.agent.claude_bin, cfg.workdir)
+        fresh = usage.probe(cfg.agent.claude_bin, cfg.workdir, log=lambda msg: print(msg, file=sys.stderr))
         if fresh is None:
             print("bishop: could not read the Claude usage", file=sys.stderr)
             return 1

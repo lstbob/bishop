@@ -8,6 +8,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from bishop.shell import tail
+
 LABELS = {"five_hour": "5-hour", "seven_day": "7-day"}
 APPROVAL_HOURS = 5
 
@@ -110,18 +112,25 @@ def age_minutes(snap: Snapshot, now: datetime) -> float:
     return max(0.0, (now - when).total_seconds() / 60)
 
 
-def probe(claude_bin: str, cwd: Path, timeout: int = 120) -> Snapshot | None:
+def probe(claude_bin: str, cwd: Path, timeout: int = 120, log=None) -> Snapshot | None:
     cmd = [
         claude_bin, "-p", "--model", "haiku", "--output-format", "stream-json", "--verbose",
         "--no-session-persistence",
     ]
+    say = log or (lambda msg: None)
     try:
+        cwd.mkdir(parents=True, exist_ok=True)
         proc = subprocess.run(
             cmd, cwd=cwd, input="Reply with OK.", timeout=timeout, text=True, capture_output=True,
         )
-        return parse_stream(proc.stdout or "")
-    except Exception:
+    except Exception as exc:
+        say(f"usage probe failed: {type(exc).__name__}: {exc}")
         return None
+    snap = parse_stream(proc.stdout or "")
+    if snap is None:
+        output = "\n".join(t for t in (proc.stderr, proc.stdout) if t)
+        say(f"usage probe found no rate_limit_event (exit {proc.returncode}): {tail(output, 5)}")
+    return snap
 
 
 def _write_json(path: Path, data: dict) -> None:

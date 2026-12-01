@@ -686,7 +686,7 @@ class Factory:
                 limits = self.cfg.limits
                 snap = usage.load_snapshot(self.cfg.workdir)
                 if snap is None or usage.age_minutes(snap, self.now()) >= limits.usage_probe_minutes:
-                    fresh = usage.probe(self.cfg.agent.claude_bin, self.cfg.workdir)
+                    fresh = usage.probe(self.cfg.agent.claude_bin, self.cfg.workdir, log=self._log_plain)
                     if fresh:
                         usage.save_snapshot(self.cfg.workdir, fresh)
                 gate = self.usage_gate()
