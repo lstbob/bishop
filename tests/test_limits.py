@@ -248,11 +248,15 @@ class CircuitTests(unittest.TestCase):
         self.assertFalse(c.tripped)
 
 
+def _not_retry(owner, repo, label):
+    return [] if label == pipeline.RETRY_LABEL else [(1, "a")]
+
+
 class TerminalLabelTests(unittest.TestCase):
     def test_trigger_label_removed(self):
         with tempfile.TemporaryDirectory() as d:
             f = make_factory(d)
-            with mock.patch.object(gh, "list_labeled", return_value=[(1, "a")]), \
+            with mock.patch.object(gh, "list_labeled", side_effect=_not_retry), \
                     mock.patch.object(f, "run_many", return_value=[st_of("needs_human")]), \
                     mock.patch.object(gh, "issue_labels", return_value=["bishop"]), \
                     mock.patch.object(gh, "edit_labels") as edit:
@@ -263,7 +267,7 @@ class TerminalLabelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             f = make_factory(d)
             for stage, labels in (("done", []), ("waiting", ["bishop"])):
-                with mock.patch.object(gh, "list_labeled", return_value=[(1, "a")]), \
+                with mock.patch.object(gh, "list_labeled", side_effect=_not_retry), \
                         mock.patch.object(f, "run_many", return_value=[st_of(stage)]), \
                         mock.patch.object(gh, "issue_labels", return_value=labels), \
                         mock.patch.object(gh, "edit_labels") as edit:

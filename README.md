@@ -212,8 +212,10 @@ bishop reads the Claude usage windows (5-hour and 7-day) from each agent call. I
 
 To continue after a pause:
 
-1. Add the label `bishop:approve` to any issue in a bishop repo (for example, from the GitHub mobile app). The watcher sees it within one poll interval, approves, removes the label, and comments. Or run `bishop approve`, or use the Approve button in bishop-monitor. The approval lasts until the usage window resets.
+1. Add the label `bishop:approve` to a paused issue (for example, from the GitHub mobile app). The watcher sees it within one poll interval, approves, removes the label, and comments. Or run `bishop approve`, or use the Approve button in bishop-monitor. The approval lasts until the usage window resets.
 2. Or wait. When the window resets, bishop resumes by itself and comments on each paused issue.
+
+With the factory setting `executor` set to `local` or `cloud`, a watcher reads `bishop:approve` only on the issues that it runs.
 
 Other commands:
 
@@ -342,6 +344,7 @@ Warning: the agents run commands on the runner. Use a token with the smallest sc
 | `bishop:spec-review` | The spec waits for review. |
 | `bishop:spec-approved` | A human approved the spec. The run continues. |
 | `bishop:local` | Run this issue only on the local bishop watcher. |
+| `bishop:retry` | Run a failed or stopped issue again from its last step. bishop removes the label. |
 
 ## Design sources
 

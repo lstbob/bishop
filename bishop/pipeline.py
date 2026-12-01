@@ -20,6 +20,7 @@ RESUMED_BY_USER = "resumed by a person"
 PAUSED_PREFIX = "paused: "
 APPROVE_LABEL = "bishop:approve"
 LOCAL_LABEL = "bishop:local"
+RETRY_LABEL = "bishop:retry"
 
 __all__ = ["Stop", "Ctx", "Factory", "LABELS"]
 
@@ -475,7 +476,7 @@ class Factory:
             self._log_plain(f"paused: {gate.reason}")
             self.notify_factory(
                 "usage_pause", title, gate.reason,
-                "To continue, add the label `bishop:approve` to any issue in a bishop repo, run `bishop approve`, "
+                "To continue, add the label `bishop:approve` to a paused issue, run `bishop approve`, "
                 "or use the Approve button in bishop-monitor. "
                 f"Otherwise bishop resumes by itself after the usage window resets{self._reset_suffix(gate)}.",
             )
@@ -568,20 +569,25 @@ class Factory:
             "\n".join(f"- {ref}" for ref in circuit.refs),
         )
 
+    def _local_numbers(self, owner: str, repo: str) -> set[int]:
+        if self.cfg.executor == "any":
+            return set()
+        return {number for number, _title in gh.list_labeled(owner, repo, LOCAL_LABEL)}
+
+    def _runs_here(self, number: int, local: set[int]) -> bool:
+        return self.cfg.executor == "any" or (number in local) == (self.cfg.executor == "local")
+
     def _tagged_refs(self) -> list[tuple[str, str, int]]:
         refs: list[tuple[str, str, int]] = []
         trigger = self.cfg.trigger_label
         labels = (trigger, "bishop:spec-review", "bishop:in-progress", "bishop:paused")
-        executor = self.cfg.executor
         for project in self.cfg.projects:
             for repo in project.repos:
-                local: set[int] = set()
-                if executor != "any":
-                    try:
-                        local = {number for number, _title in gh.list_labeled(project.owner, repo, LOCAL_LABEL)}
-                    except Exception as exc:
-                        self._log_plain(f"[{repo}] list failed: {exc}")
-                        continue
+                try:
+                    local = self._local_numbers(project.owner, repo)
+                except Exception as exc:
+                    self._log_plain(f"[{repo}] list failed: {exc}")
+                    continue
                 for label in labels:
                     try:
                         for number, _title in gh.list_labeled(project.owner, repo, label):
@@ -594,10 +600,9 @@ class Factory:
         return refs
 
     def _owns(self, ref: tuple[str, str, int], label: str, local: set[int]) -> bool:
-        executor = self.cfg.executor
-        if executor == "any":
+        if self.cfg.executor == "any":
             return True
-        if (ref[2] in local) != (executor == "local"):
+        if not self._runs_here(ref[2], local):
             return False
         if label != self.cfg.trigger_label and state.load(state.run_dir(self.cfg.workdir, *ref)) is None:
             self._log_plain(f"[{ref[1]}#{ref[2]}] {label} without a run state here; another executor owns it")
@@ -609,10 +614,12 @@ class Factory:
         for project in self.cfg.projects:
             for repo in project.repos:
                 try:
-                    for number, _title in gh.list_labeled(project.owner, repo, APPROVE_LABEL):
-                        found.append((project.owner, repo, number))
+                    numbers = [number for number, _title in gh.list_labeled(project.owner, repo, APPROVE_LABEL)]
+                    local = self._local_numbers(project.owner, repo) if numbers else set()
                 except Exception as exc:
                     self._log_plain(f"[{repo}] list failed: {exc}")
+                    continue
+                found += [(project.owner, repo, number) for number in numbers if self._runs_here(number, local)]
         if not found:
             return False
         until = usage.approve(self.cfg.workdir, self.now())
@@ -629,6 +636,61 @@ class Factory:
             except Exception as exc:
                 self._log_plain(f"[{ref[1]}#{ref[2]}] approve label or comment failed: {exc}")
         return True
+
+    def resume(self, owner: str, repo: str, number: int) -> tuple[bool, str]:
+        ref = f"{owner}/{repo}#{number}"
+        rd = state.run_dir(self.cfg.workdir, owner, repo, number)
+        st = state.load(rd)
+        if st is None:
+            return False, f"{ref}: no run found"
+        if st.stage not in ("needs_human", "failed"):
+            return False, f"{ref} is {st.stage}; only needs_human or failed runs can be resumed"
+        if not state.acquire_lock(rd):
+            return False, f"{ref} is running"
+        try:
+            checkpoint = state.last_checkpoint(st)
+            st.advance(checkpoint, RESUMED_BY_USER)
+            st.claimed = False
+            st.resume_after = ""
+            st.gates = []
+            (rd / "stop-requested").unlink(missing_ok=True)
+            state.save(st, rd)
+            try:
+                gh.edit_labels(owner, repo, number, [self.cfg.trigger_label],
+                               ["bishop:needs-human", "bishop:failed", "bishop:paused"])
+                gh.comment(owner, repo, number,
+                           f"**bishop resumed:** a person resumed this run. "
+                           f"The watcher continues it from the `{st.node or checkpoint}` step.")
+            except Exception as exc:
+                self._log_plain(f"label or comment failed: {exc}")
+        finally:
+            state.release_lock(rd)
+        return True, f"{ref} is queued again from the {checkpoint} stage ({st.node or 'start'} step)"
+
+    def _retry_by_label(self) -> None:
+        for project in self.cfg.projects:
+            for repo in project.repos:
+                try:
+                    numbers = [number for number, _title in gh.list_labeled(project.owner, repo, RETRY_LABEL)]
+                    local = self._local_numbers(project.owner, repo) if numbers else set()
+                except Exception as exc:
+                    self._log_plain(f"[{repo}] list failed: {exc}")
+                    continue
+                for number in numbers:
+                    if not self._runs_here(number, local):
+                        continue
+                    ok, text = self.resume(project.owner, repo, number)
+                    self._log_plain(f"retry by the label {RETRY_LABEL}: {text}")
+                    try:
+                        gh.edit_labels(project.owner, repo, number, [], [RETRY_LABEL])
+                        if not ok:
+                            gh.comment(
+                                project.owner, repo, number,
+                                f"**bishop did not retry:** {text}. To start a new run, add the label "
+                                f"`{self.cfg.trigger_label}`.",
+                            )
+                    except Exception as exc:
+                        self._log_plain(f"[{repo}#{number}] retry label or comment failed: {exc}")
 
     def _mark_paused_items(self, gate: usage.Gate) -> None:
         data = usage.read_pause(self.cfg.workdir)
@@ -683,6 +745,7 @@ class Factory:
         circuit = Circuit(self.cfg.max_consecutive_failures)
         try:
             while True:
+                self._retry_by_label()
                 limits = self.cfg.limits
                 snap = usage.load_snapshot(self.cfg.workdir)
                 if snap is None or usage.age_minutes(snap, self.now()) >= limits.usage_probe_minutes:

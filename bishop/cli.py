@@ -247,38 +247,9 @@ def cmd_stop(cfg: Config, args: argparse.Namespace) -> int:
 
 def cmd_resume(cfg: Config, args: argparse.Namespace) -> int:
     (owner, repo, number), = _parse_refs(cfg, [args.ref])
-    ref = f"{owner}/{repo}#{number}"
-    rd = state.run_dir(cfg.workdir, owner, repo, number)
-    st = state.load(rd)
-    if st is None:
-        print(f"{ref}: no run found")
-        return 1
-    if st.stage not in ("needs_human", "failed"):
-        print(f"{ref} is {st.stage}; only needs_human or failed runs can be resumed")
-        return 1
-    if not state.acquire_lock(rd):
-        print(f"{ref} is running")
-        return 1
-    try:
-        checkpoint = state.last_checkpoint(st)
-        st.advance(checkpoint, pipeline.RESUMED_BY_USER)
-        st.claimed = False
-        st.resume_after = ""
-        st.gates = []
-        (rd / "stop-requested").unlink(missing_ok=True)
-        state.save(st, rd)
-        try:
-            gh.edit_labels(owner, repo, number, [cfg.trigger_label],
-                           ["bishop:needs-human", "bishop:failed", "bishop:paused"])
-            gh.comment(owner, repo, number,
-                       f"**bishop resumed:** a person resumed this run. "
-                       f"The watcher continues it from the `{st.node or checkpoint}` step.")
-        except Exception as exc:
-            print(f"label or comment failed: {exc}")
-    finally:
-        state.release_lock(rd)
-    print(f"{ref} is queued again from the {checkpoint} stage ({st.node or 'start'} step)")
-    return 0
+    ok, text = pipeline.Factory(cfg).resume(owner, repo, number)
+    print(text)
+    return 0 if ok else 1
 
 
 def _pr_cell(st: state.RunState) -> str:
