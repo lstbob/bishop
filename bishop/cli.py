@@ -87,7 +87,9 @@ def _wait_for_limits(factory, refs, results, args, sleep=time.sleep) -> list:
 
 
 def cmd_watch(cfg: Config, args: argparse.Namespace) -> int:
-    ok = pipeline.Factory(cfg).watch(args.interval, args.once, args.complexity, args.reset_circuit)
+    ok = pipeline.Factory(cfg).watch(
+        args.interval, args.once, args.complexity, args.reset_circuit, args.for_minutes,
+    )
     return 0 if ok else 3
 
 
@@ -455,6 +457,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("watch", help="poll for labeled issues and run them")
     p.add_argument("--interval", type=int, default=300)
     p.add_argument("--once", action="store_true")
+    p.add_argument(
+        "--for", dest="for_minutes", type=int, default=0, metavar="MINUTES",
+        help="stop after this many minutes, when the current work is done",
+    )
     p.add_argument("--reset-circuit", action="store_true", help="delete the circuit-open file and start")
     p.add_argument("--complexity", choices=COMPLEXITIES, help="force the model tier after planning")
     p = sub.add_parser("queue", help="add the trigger label to issues")
