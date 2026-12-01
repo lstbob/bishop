@@ -212,6 +212,8 @@ class Config:
     max_consecutive_failures: int = 3
     improve: Improve = field(default_factory=Improve)
     executor: str = "any"
+    trusted_authors: list[str] = field(default_factory=list)
+    trusted_labelers: list[str] = field(default_factory=list)
 
     def project_for(self, owner: str, repo: str) -> Project:
         for project in self.projects:
@@ -294,7 +296,7 @@ DEFAULT_FOOTER = "🤖 Generated with [Claude Code](https://claude.com/claude-co
 FACTORY_KEYS = {
     "workdir", "max_parallel", "trigger_label", "auto_merge", "auto_release",
     "fix_severities", "commit_trailer", "pr_footer", "max_cost_usd_per_day",
-    "max_consecutive_failures", "executor",
+    "max_consecutive_failures", "executor", "trusted_authors", "trusted_labelers",
 }
 EXECUTORS = ("any", "local", "cloud")
 PROJECT_KEYS = {
@@ -468,4 +470,6 @@ def load_config(path: Path | None) -> Config:
         max_consecutive_failures=int(factory.get("max_consecutive_failures", 3)),
         improve=improve,
         executor=executor,
+        trusted_authors=list(factory.get("trusted_authors", [])),
+        trusted_labelers=list(factory.get("trusted_labelers", [])),
     )
