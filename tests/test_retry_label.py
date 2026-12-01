@@ -1,0 +1,102 @@
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from bishop import gh, state, usage
+from bishop.config import Improve, Limits, Notify
+from bishop.pipeline import Factory
+from bishop.state import RunState
+
+
+def make_factory(workdir, executor):
+    cfg = SimpleNamespace(
+        workdir=Path(workdir), max_parallel=2, trigger_label="bishop", executor=executor,
+        max_cost_usd_per_day=150.0, max_consecutive_failures=3,
+        limits=Limits(), notify=Notify(), improve=Improve(), projects=[SimpleNamespace(owner="o", repos=["r"])],
+    )
+    cfg.agent = SimpleNamespace(claude_bin="claude")
+    return Factory(cfg, log=lambda msg: None)
+
+
+def make_run(workdir, number, stages):
+    rd = state.run_dir(Path(workdir), "o", "r", number)
+    st = RunState("o", "r", number)
+    for stage in stages:
+        st.advance(stage)
+    state.save(st, rd)
+    return rd
+
+
+def labeled(data):
+    def list_labeled(owner, repo, label):
+        return [(number, "t") for number, labels in data.items() if label in labels]
+    return list_labeled
+
+
+class RetryLabelTests(unittest.TestCase):
+    def run_retry(self, d, executor, data):
+        f = make_factory(d, executor)
+        with mock.patch.object(gh, "list_labeled", side_effect=labeled(data)), \
+                mock.patch.object(gh, "edit_labels") as edit, mock.patch.object(gh, "comment") as comment:
+            f._retry_by_label()
+        return edit, comment
+
+    def run_approve(self, d, executor, data):
+        usage.pause(Path(d), datetime.now().astimezone())
+        f = make_factory(d, executor)
+        with mock.patch.object(gh, "list_labeled", side_effect=labeled(data)), \
+                mock.patch.object(gh, "edit_labels") as edit, mock.patch.object(gh, "comment"):
+            result = f._approve_by_label()
+        return result, edit
+
+    def test_retry_label_resumes_failed_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            rd = make_run(d, 7, ["triaged", "failed"])
+            edit, comment = self.run_retry(d, "any", {7: ["bishop:retry"]})
+            self.assertEqual(state.load(rd).stage, "triaged")
+            edit.assert_any_call("o", "r", 7, ["bishop"], ["bishop:needs-human", "bishop:failed", "bishop:paused"])
+            edit.assert_any_call("o", "r", 7, [], ["bishop:retry"])
+            for call in comment.call_args_list:
+                self.assertFalse(call.args[3].startswith("**bishop did not retry"))
+
+    def test_retry_label_without_run_comments(self):
+        with tempfile.TemporaryDirectory() as d:
+            edit, comment = self.run_retry(d, "any", {8: ["bishop:retry"]})
+            edit.assert_called_once_with("o", "r", 8, [], ["bishop:retry"])
+            comment.assert_called_once()
+            text = comment.call_args.args[3]
+            self.assertTrue(text.startswith("**bishop did not retry:**"))
+            self.assertIn("no run found", text)
+
+    def test_cloud_ignores_retry_on_local_issue(self):
+        with tempfile.TemporaryDirectory() as d:
+            rd = make_run(d, 7, ["triaged", "failed"])
+            edit, comment = self.run_retry(d, "cloud", {7: ["bishop:retry", "bishop:local"]})
+            edit.assert_not_called()
+            comment.assert_not_called()
+            self.assertEqual(state.load(rd).stage, "failed")
+
+    def test_local_handles_retry_on_local_issue(self):
+        with tempfile.TemporaryDirectory() as d:
+            rd = make_run(d, 7, ["triaged", "failed"])
+            self.run_retry(d, "local", {7: ["bishop:retry", "bishop:local"]})
+            self.assertEqual(state.load(rd).stage, "triaged")
+
+    def test_cloud_approve_ignores_local_issue(self):
+        with tempfile.TemporaryDirectory() as d:
+            result, edit = self.run_approve(d, "cloud", {7: ["bishop:approve", "bishop:local"]})
+            self.assertFalse(result)
+            edit.assert_not_called()
+
+    def test_cloud_approve_takes_own_issue(self):
+        with tempfile.TemporaryDirectory() as d:
+            result, edit = self.run_approve(d, "cloud", {9: ["bishop:approve"]})
+            self.assertTrue(result)
+            edit.assert_called_once_with("o", "r", 9, [], ["bishop:approve"])
+
+
+if __name__ == "__main__":
+    unittest.main()
