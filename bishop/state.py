@@ -12,7 +12,7 @@ STAGES = [
     "reviewed", "pr_open", "ci_passed", "done",
 ]
 STAGE_MIGRATION = {"planned": "specified"}
-TERMINAL = {"done", "needs_human", "failed", "skipped"}
+TERMINAL = {"done", "needs_human", "failed", "skipped", "closed"}
 
 
 @dataclass
