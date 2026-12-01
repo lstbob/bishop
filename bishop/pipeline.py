@@ -16,6 +16,7 @@ from bishop.state import RunState
 
 LABELS = gh.BISHOP_LABELS
 STOPPED_BY_USER = "stopped by the user"
+CLOSED_ON_GITHUB = "the issue was closed on GitHub"
 RESUMED_BY_USER = "resumed by a person"
 PAUSED_PREFIX = "paused: "
 APPROVE_LABEL = "bishop:approve"
@@ -746,11 +747,36 @@ class Factory:
         data["notified_refs"] = []
         usage.write_pause(self.cfg.workdir, data)
 
+    def _close_finished_runs(self) -> None:
+        for st in state.list_all(self.cfg.workdir):
+            if st.stage not in ("needs_human", "failed"):
+                continue
+            ref = f"{st.owner}/{st.repo}#{st.number}"
+            try:
+                if gh.issue_state(st.owner, st.repo, st.number) != "CLOSED":
+                    continue
+                rd = state.run_dir(self.cfg.workdir, st.owner, st.repo, st.number)
+                if not state.acquire_lock(rd):
+                    continue
+                try:
+                    st.advance("closed", CLOSED_ON_GITHUB)
+                    state.save(st, rd)
+                finally:
+                    state.release_lock(rd)
+                gh.edit_labels(st.owner, st.repo, st.number, [], ["bishop:needs-human", "bishop:failed"])
+                self._log_plain(f"[{st.repo}#{st.number}] closed: {CLOSED_ON_GITHUB}")
+            except Exception as exc:
+                self._log_plain(f"[{ref}] close check failed: {exc}")
+
     def _follow_up(self) -> None:
         try:
             followup.check_awaiting(self)
         except Exception as exc:
             self._log_plain(f"follow-up failed: {exc}")
+        try:
+            self._close_finished_runs()
+        except Exception as exc:
+            self._log_plain(f"close check failed: {exc}")
 
     def watch(
         self, interval: int, once: bool, complexity: str | None = None, reset_circuit: bool = False,
