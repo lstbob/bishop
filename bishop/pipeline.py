@@ -780,6 +780,7 @@ class Factory:
 
     def watch(
         self, interval: int, once: bool, complexity: str | None = None, reset_circuit: bool = False,
+        for_minutes: int = 0,
     ) -> bool:
         flag = self.cfg.workdir / "circuit-open"
         if flag.exists():
@@ -788,6 +789,16 @@ class Factory:
                 return False
             flag.unlink()
         circuit = Circuit(self.cfg.max_consecutive_failures)
+        deadline = self.now() + timedelta(minutes=for_minutes) if for_minutes > 0 else None
+
+        def pause(seconds: float) -> bool:
+            if once:
+                return False
+            if deadline is not None and (deadline - self.now()).total_seconds() <= seconds:
+                return False
+            time.sleep(seconds)
+            return True
+
         try:
             while True:
                 self._retry_by_label()
@@ -803,9 +814,8 @@ class Factory:
                 if gate.status == "paused":
                     self._log_plain(f"paused: {gate.reason}")
                     self._mark_paused_items(gate)
-                    if once:
+                    if not pause(interval):
                         return True
-                    time.sleep(interval)
                     continue
                 if usage.read_pause(self.cfg.workdir).get("notified_refs"):
                     self._mark_resumed_items(gate)
@@ -816,18 +826,16 @@ class Factory:
                         f"the daily budget of ${self.cfg.max_cost_usd_per_day:.2f} is used",
                         "Wait for the next day, or raise max_cost_usd_per_day.",
                     )
-                    if once:
+                    if not pause(interval):
                         return True
-                    time.sleep(interval)
                     continue
                 refs = self._tagged_refs()
                 if refs:
                     refs, wake = self._split_limit_waits(refs)
                     if not refs and wake:
                         self._log_plain(f"usage limit: sleeping until {wake:%H:%M}")
-                        if once:
+                        if not pause(max(1.0, (wake - self.now()).total_seconds())):
                             return True
-                        time.sleep(max(1.0, (wake - self.now()).total_seconds()))
                         continue
                 if refs:
                     live = Circuit(circuit.limit, circuit.streak)
@@ -849,9 +857,8 @@ class Factory:
                         return False
                 self._follow_up()
                 improve.tick(self)
-                if once:
+                if not pause(interval):
                     return True
-                time.sleep(interval)
         except KeyboardInterrupt:
             self._log_plain("stopping")
         return True

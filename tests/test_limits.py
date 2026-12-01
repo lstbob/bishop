@@ -216,7 +216,7 @@ class CircuitTests(unittest.TestCase):
             self.assertFalse((Path(d) / "circuit-open").exists())
 
     def test_cmd_watch_exit_code(self):
-        args = SimpleNamespace(interval=1, once=True, complexity=None, reset_circuit=False)
+        args = SimpleNamespace(interval=1, once=True, complexity=None, reset_circuit=False, for_minutes=0)
         with mock.patch.object(pipeline.Factory, "watch", return_value=False):
             self.assertEqual(cli.cmd_watch(SimpleNamespace(), args), 3)
         with mock.patch.object(pipeline.Factory, "watch", return_value=True):

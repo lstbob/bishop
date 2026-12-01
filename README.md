@@ -137,6 +137,7 @@ bishop run repo#12 --fresh          # start again
 bishop run repo#12 --no-wait        # do not wait for a usage limit to reset
 bishop queue repo#12                # add the "bishop" label
 bishop watch --interval 300         # process every labeled issue
+bishop watch --for 240              # stop the watcher after 240 minutes, when the current work is done
 bishop graph --project tsqr         # print the graph as Mermaid
 bishop status
 bishop cost                         # spent today and in total, from the ledger
@@ -307,9 +308,13 @@ A loop also stops when a fix makes no progress.
 The workflow `.github/workflows/bishop-cloud.yml` runs bishop in GitHub Actions, so the local computer can be off.
 The target repositories get no bishop files.
 
-1. Every 5 minutes, the workflow runs `bishop watch --once` with `cloud/config.toml`.
-2. The workflow keeps the work folder (`~/.bishop`) between runs with `actions/cache`. Build outputs (`bin`, `obj`, `node_modules`) are not kept.
-3. Only one workflow run works at a time (`concurrency: bishop-cloud`).
+1. The workflow runs `bishop watch --interval 120 --for 240`. It looks for labeled issues every 2 minutes, for 4 hours.
+2. When a run ends without an error, its last step starts the next run. This chain does not depend on a schedule.
+3. A schedule starts the workflow one time each hour. This starts the chain again if the chain stopped.
+4. The workflow keeps the work folder (`~/.bishop`) between runs with `actions/cache`. Build outputs (`bin`, `obj`, `node_modules`) are not kept.
+5. Only one workflow run works at a time (`concurrency: bishop-cloud`).
+
+To start the chain by hand, start the workflow `bishop-cloud` from the Actions tab or from the GitHub phone app.
 
 Add these secrets to the `lstbob/bishop` repository:
 
@@ -326,7 +331,7 @@ The factory setting `executor` decides which watcher runs an issue:
 
 With `cloud` or `local`, a watcher skips an issue in progress, paused or in spec review when it has no run state for it. Another watcher owns that run.
 
-To reset an open circuit in the cloud, start the workflow by hand with `reset_circuit` set.
+An open circuit stops the chain. To reset the circuit, start the workflow by hand with `reset_circuit` set.
 
 Warning: the agents run commands on the runner. Use a token with the smallest scope that works.
 

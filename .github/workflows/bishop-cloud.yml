@@ -2,7 +2,7 @@ name: bishop-cloud
 
 on:
   schedule:
-    - cron: "3-58/5 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       reset_circuit:
@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: bishop-cloud
@@ -50,7 +51,7 @@ jobs:
           gh auth setup-git
           git config --global user.name "lstbob"
           git config --global user.email "215401515+lstbob@users.noreply.github.com"
-      - name: Run bishop once
+      - name: Run bishop
         timeout-minutes: 330
         env:
           GH_TOKEN: ${{ secrets.BISHOP_GH_TOKEN }}
@@ -58,7 +59,7 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           RESET_CIRCUIT: ${{ inputs.reset_circuit }}
         run: |
-          args=(watch --once)
+          args=(watch --interval 120 --for 240)
           if [ "$RESET_CIRCUIT" = "true" ]; then args+=(--reset-circuit); fi
           python -m bishop --config cloud/config.toml "${args[@]}"
       - name: Save the bishop work folder
@@ -71,3 +72,8 @@ jobs:
             !~/.bishop/**/obj
             !~/.bishop/**/node_modules
           key: bishop-state-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Start the next run
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run bishop-cloud.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
