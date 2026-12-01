@@ -19,6 +19,7 @@ STOPPED_BY_USER = "stopped by the user"
 RESUMED_BY_USER = "resumed by a person"
 PAUSED_PREFIX = "paused: "
 APPROVE_LABEL = "bishop:approve"
+LOCAL_LABEL = "bishop:local"
 
 __all__ = ["Stop", "Ctx", "Factory", "LABELS"]
 
@@ -569,18 +570,39 @@ class Factory:
 
     def _tagged_refs(self) -> list[tuple[str, str, int]]:
         refs: list[tuple[str, str, int]] = []
-        labels = (self.cfg.trigger_label, "bishop:spec-review", "bishop:in-progress", "bishop:paused")
+        trigger = self.cfg.trigger_label
+        labels = (trigger, "bishop:spec-review", "bishop:in-progress", "bishop:paused")
+        executor = self.cfg.executor
         for project in self.cfg.projects:
             for repo in project.repos:
+                local: set[int] = set()
+                if executor != "any":
+                    try:
+                        local = {number for number, _title in gh.list_labeled(project.owner, repo, LOCAL_LABEL)}
+                    except Exception as exc:
+                        self._log_plain(f"[{repo}] list failed: {exc}")
+                        continue
                 for label in labels:
                     try:
                         for number, _title in gh.list_labeled(project.owner, repo, label):
                             ref = (project.owner, repo, number)
-                            if ref not in refs:
-                                refs.append(ref)
+                            if ref in refs or not self._owns(ref, label, local):
+                                continue
+                            refs.append(ref)
                     except Exception as exc:
                         self._log_plain(f"[{repo}] list failed: {exc}")
         return refs
+
+    def _owns(self, ref: tuple[str, str, int], label: str, local: set[int]) -> bool:
+        executor = self.cfg.executor
+        if executor == "any":
+            return True
+        if (ref[2] in local) != (executor == "local"):
+            return False
+        if label != self.cfg.trigger_label and state.load(state.run_dir(self.cfg.workdir, *ref)) is None:
+            self._log_plain(f"[{ref[1]}#{ref[2]}] {label} without a run state here; another executor owns it")
+            return False
+        return True
 
     def _approve_by_label(self) -> bool:
         found: list[tuple[str, str, int]] = []
