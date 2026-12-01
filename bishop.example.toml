@@ -8,6 +8,8 @@ auto_merge = false
 auto_release = false
 fix_severities = ["blocker", "major", "minor"]
 commit_trailer = "Co-Authored-By: Claude <noreply@anthropic.com>"
+# executor = "any"          # "any", "local" (only issues with bishop:local) or "cloud" (all other issues)
+# publish_state = false     # true: write the run state in one status comment on the issue
 
 [models]
 plan = "sonnet"

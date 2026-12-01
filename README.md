@@ -149,6 +149,19 @@ bishop propose-tests --apply        # open issues to add integration tests
 
 The repository is also a Claude Code plugin with the skill `/bishop`. Load it with `claude --plugin-dir ~/dev/bishop`. Then type `/bishop tsqr-communities#32`.
 
+### From a phone, with the computer off
+
+This needs the cloud watcher. See [Run it in the cloud](#run-it-in-the-cloud).
+
+1. In the GitHub phone app, open the issue and add the label `bishop`.
+2. The cloud watcher takes the issue in 2 minutes or less. It replaces the label with `bishop:in-progress`.
+3. Read the status comment on the issue to see the current step. bishop edits this comment after each step.
+4. If the PR changes a file in `review_paths`, bishop does not merge it. bishop sets `bishop:ready` and sends the notification `review_needed`. Review and merge the PR. bishop then releases it and closes the issue.
+5. If bishop pauses because the Claude usage is high, add the label `bishop:approve` to the paused issue.
+6. If no run of the workflow `bishop-cloud` is active, start the workflow by hand from the Actions tab of the app.
+
+Do not add the label `bishop:local`. An issue with this label runs only on the local watcher.
+
 ### As a service
 
 Copy `contrib/bishop-watch.service` to `~/.config/systemd/user/`. Then run `systemctl --user enable --now bishop-watch`.
@@ -337,6 +350,14 @@ An open circuit stops the chain. To reset the circuit, start the workflow by han
 
 Warning: the agents run commands on the runner. Use a token with the smallest scope that works.
 
+Limits of the cloud watcher:
+
+1. GitHub gives the log of a workflow run only after the run ends. Use the status comment or the run page for the live state.
+2. If the repository of the workflow is public, the logs of its runs are public. The logs can show issue titles and build output of the target repositories.
+3. A run uses the code that it started with. To use a new bishop version at once, cancel the active run and start the workflow by hand.
+4. The cloud watcher measures the Claude usage with its own token. Its numbers can be different from the numbers of a local watcher.
+5. GitHub can delay or drop scheduled runs. The chain does not depend on the schedule.
+
 ## Trusted issues
 
 bishop runs an issue only when these 3 conditions are true:
@@ -354,6 +375,7 @@ If a condition is false, the run stops as `needs_human` and bishop comments the 
 | `bishop` | Queue the issue. |
 | `bishop:in-progress` | bishop claimed the issue and works on it. |
 | `bishop:ready` | The PR waits for a human merge. |
+| `bishop:merged` | The PR is merged and released. The issue is closed. |
 | `bishop:needs-human` | bishop stopped. The issue comment gives the reason. |
 | `bishop:paused` | bishop paused because Claude usage is high. It resumes after an approval or a reset. |
 | `bishop:approve` | A person approves a paused bishop. bishop removes the label and continues. |
@@ -362,6 +384,7 @@ If a condition is false, the run stops as `needs_human` and bishop comments the 
 | `bishop:spec-approved` | A human approved the spec. The run continues. |
 | `bishop:local` | Run this issue only on the local bishop watcher. |
 | `bishop:retry` | Run a failed or stopped issue again from its last step. bishop removes the label. |
+| `bishop:improve` | bishop opened this issue or PR to stop a repeated failure. A person merges it. |
 
 ## Design sources
 
