@@ -147,3 +147,47 @@ export interface GithubData {
 export interface LogData {
   lines: string[];
 }
+
+export interface CloudRun {
+  id: number;
+  status: string;
+  event: string;
+  createdAt: string;
+  url: string;
+}
+
+export interface CloudLast {
+  id: number;
+  conclusion: string | null;
+  event: string;
+  updatedAt: string;
+  url: string;
+}
+
+export interface CloudWatcher {
+  state: 'active' | 'queued' | 'stopped';
+  run: CloudRun | null;
+  last: CloudLast | null;
+}
+
+export interface CloudItem {
+  ref: string;
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  state: string;
+  labels: string[];
+  updatedAt: string;
+  pr: { number: number; url: string; checks: GhPr['checks'] } | null;
+}
+
+export interface CloudData {
+  generatedAt: string;
+  repo: string | null;
+  watcher: CloudWatcher;
+  step: string | null;
+  items: CloudItem[];
+  log: string[];
+  error: string | null;
+}

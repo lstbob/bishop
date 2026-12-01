@@ -7,6 +7,7 @@ import {
   readUsage, readPause, runBishop,
 } from './sources.mjs';
 import { readGraph } from './graph.mjs';
+import { readCloud, clearCloudCache, startCloud } from './cloud.mjs';
 import { checkPost, isValidRef } from './guards.mjs';
 
 const PORT = Number(process.env.BISHOP_MONITOR_PORT) || 4310;
@@ -62,6 +63,11 @@ async function api(pathname, res) {
   if (pathname === '/api/github') {
     return sendJson(res, 200, await readGithub(await readConfig()));
   }
+  if (pathname === '/api/cloud') {
+    const config = await readConfig();
+    const [runs, github] = await Promise.all([readRuns(config.workdir), readGithub(config)]);
+    return sendJson(res, 200, await readCloud(config, runs, github));
+  }
   if (pathname === '/api/log') {
     return sendJson(res, 200, { lines: await readLog() });
   }
@@ -97,7 +103,7 @@ async function post(pathname, req, res) {
   if (READONLY) return sendJson(res, 403, { error: 'read-only mode' });
   const denied = checkPost(req.headers, PORT);
   if (denied) return sendJson(res, 403, { error: denied });
-  const routes = { '/api/runs/stop': null, '/api/runs/resume': null, '/api/pause': ['pause'], '/api/approve': ['approve'] };
+  const routes = { '/api/runs/stop': null, '/api/runs/resume': null, '/api/pause': ['pause'], '/api/approve': ['approve'], '/api/cloud/start': null };
   if (!(pathname in routes)) return sendJson(res, 404, { error: 'not found' });
   let args = routes[pathname];
   if (pathname === '/api/runs/stop' || pathname === '/api/runs/resume') {
@@ -110,6 +116,13 @@ async function post(pathname, req, res) {
     }
     if (!isValidRef(body?.ref)) return sendJson(res, 400, { error: 'invalid ref' });
     args = [pathname === '/api/runs/stop' ? 'stop' : 'resume', body.ref];
+  }
+  if (pathname === '/api/cloud/start') {
+    const config = await readConfig();
+    if (!config.cloudRepo) return sendJson(res, 400, { error: 'no cloud repository' });
+    const started = await startCloud(config);
+    if (started.ok) clearCloudCache();
+    return sendJson(res, started.ok ? 200 : 500, started);
   }
   const result = await runBishop(args);
   return sendJson(res, result.ok ? 200 : 500, { ok: result.ok, output: result.output });

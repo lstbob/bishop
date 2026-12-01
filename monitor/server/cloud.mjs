@@ -1,0 +1,147 @@
+import { gh, ghText } from './sources.mjs';
+
+export const CLOUD_STATES = [
+  ['bishop:in-progress', 'Working'],
+  ['bishop:paused', 'Paused'],
+  ['bishop:spec-review', 'Spec review'],
+  ['bishop:needs-human', 'Needs human'],
+  ['bishop:failed', 'Failed'],
+  ['bishop:ready', 'Ready to merge'],
+];
+
+const CLOUD_TTL_MS = 30_000;
+const LOG_LINE_RE = /^\d{4}-\d\d-\d\dT[\d:.]+Z (\d\d:\d\d:\d\d .*)$/;
+
+export function cloudWatcher(runs) {
+  const open = runs.find((r) => r.status !== 'completed');
+  const done = runs.find((r) => r.status === 'completed');
+  const run = open
+    ? { id: open.id, status: open.status, event: open.event, createdAt: open.created_at, url: open.html_url }
+    : null;
+  const last = done
+    ? { id: done.id, conclusion: done.conclusion, event: done.event, updatedAt: done.updated_at, url: done.html_url }
+    : null;
+  const state = run ? (run.status === 'in_progress' ? 'active' : 'queued') : 'stopped';
+  return { state, run, last };
+}
+
+export function parseCloudLog(text, limit = 150) {
+  const lines = text.replace(/^\uFEFF/, '').split('\n');
+  const kept = [];
+  for (const line of lines) {
+    const m = line.replace(/\r$/, '').match(LOG_LINE_RE);
+    if (m) kept.push(m[1]);
+  }
+  return kept.slice(-limit);
+}
+
+export function cloudItems(repos, localRuns, triggerLabel) {
+  const local = new Set(localRuns.filter((r) => r.group !== 'Done').map((r) => r.ref));
+  const items = [];
+  for (const { repo, issues, prs } of repos) {
+    for (const issue of issues) {
+      const { number, title, labels, url, updatedAt } = issue;
+      if (labels.includes('bishop:local')) continue;
+      if (local.has(`${repo}#${number}`)) continue;
+      const hit = CLOUD_STATES.find(([label]) => labels.includes(label));
+      const state = hit ? hit[1] : labels.includes(triggerLabel) ? 'Queued' : null;
+      if (!state) continue;
+      const branch = new RegExp('^(feature|bugfix)/' + number + '-');
+      const found = prs.find((p) => branch.test(p.headRefName));
+      const pr = found ? { number: found.number, url: found.url, checks: found.checks } : null;
+      items.push({ ref: `${repo}#${number}`, repo, number, title, url, state, labels, updatedAt, pr });
+    }
+  }
+  return items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+}
+
+let cloudCache = null;
+let logCache = { id: null, lines: [] };
+
+export function clearCloudCache() {
+  cloudCache = null;
+}
+
+async function readCloudLog(config, id) {
+  if (logCache.id === id) return logCache.lines;
+  try {
+    const text = await ghText(['run', 'view', String(id), '-R', config.cloudRepo, '--log']);
+    const stripped = text
+      .split('\n')
+      .map((line) => {
+        const first = line.indexOf('\t');
+        const second = first < 0 ? -1 : line.indexOf('\t', first + 1);
+        return second < 0 ? line : line.slice(second + 1);
+      })
+      .join('\n');
+    logCache = { id, lines: parseCloudLog(stripped) };
+    return logCache.lines;
+  } catch {
+    return [];
+  }
+}
+
+async function readStep(config, id) {
+  try {
+    const data = await gh(['api', `repos/${config.cloudRepo}/actions/runs/${id}/jobs`]);
+    const step = (data.jobs?.[0]?.steps ?? []).find((s) => s.status === 'in_progress');
+    return step?.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function readCloud(config, localRuns, github) {
+  const empty = { state: 'stopped', run: null, last: null };
+  if (!config.cloudRepo) {
+    return {
+      generatedAt: new Date().toISOString(),
+      repo: null,
+      watcher: empty,
+      step: null,
+      items: [],
+      log: [],
+      error: 'No cloud repository in the config.',
+    };
+  }
+  const now = Date.now();
+  if (cloudCache && cloudCache.expires > now) return cloudCache.value;
+  const items = cloudItems(github.repos, localRuns, config.triggerLabel);
+  let data;
+  try {
+    data = await gh(['api', `repos/${config.cloudRepo}/actions/workflows/${config.cloudWorkflow}/runs?per_page=10`]);
+  } catch (err) {
+    return {
+      generatedAt: new Date().toISOString(),
+      repo: config.cloudRepo,
+      watcher: empty,
+      step: null,
+      items,
+      log: [],
+      error: String(err.stderr || err.message).slice(0, 300),
+    };
+  }
+  const watcher = cloudWatcher(data.workflow_runs ?? []);
+  const step = watcher.run ? await readStep(config, watcher.run.id) : null;
+  const log = watcher.last ? await readCloudLog(config, watcher.last.id) : [];
+  const value = {
+    generatedAt: new Date().toISOString(),
+    repo: config.cloudRepo,
+    watcher,
+    step,
+    items,
+    log,
+    error: null,
+  };
+  cloudCache = { value, expires: now + CLOUD_TTL_MS };
+  return value;
+}
+
+export async function startCloud(config) {
+  try {
+    await ghText(['workflow', 'run', config.cloudWorkflow, '-R', config.cloudRepo]);
+    return { ok: true, output: 'The cloud watcher starts in a few seconds.' };
+  } catch (err) {
+    return { ok: false, output: String(err.stderr || err.message).slice(0, 300) };
+  }
+}

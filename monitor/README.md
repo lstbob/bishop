@@ -8,6 +8,7 @@ bishop-monitor is a local dashboard for the bishop software factory. Its code is
 - All runs, grouped as Working, Needs human, Ready to merge, Failed, Waiting, and Done.
 - The Ready to merge group holds the runs that wait for a person to merge their PRs. The expanded row lists the files on the review list. These runs have no Stop button and no Resume button.
 - The processes of the watcher and the last 150 log lines.
+- The Cloud section shows the bishop watcher that runs in GitHub Actions (the workflow `bishop-cloud.yml`): its state, the active run and its step, and the issues that the cloud watcher works on, with their pull requests. GitHub gives the log of a cloud run only after the run ends, so the section shows the log of the last finished run.
 - Open issues with bishop labels, open pull requests, and GitHub Actions runs for each repository.
 - All open pull requests of the bishop repositories in one table, with the check status.
 - The PR and CI columns link the pull requests and the last CI run. Last note shows two lines; the expanded row shows the full note.
@@ -26,6 +27,7 @@ Expand a run (▸) to see its stage graph. Green nodes passed, blue runs now, ye
 - The Resume button is in each row of the Needs human and Failed runs. It runs `bishop resume OWNER/REPO#N`. Bishop then continues the run from its last step.
 - The Pause bishop button runs `bishop pause`. Bishop then starts no new agent calls.
 - The Approve and continue button runs `bishop approve`. It shows when bishop is paused.
+- The Start cloud watcher button shows when no cloud run is active. It starts the workflow `bishop-cloud.yml`.
 - Each button asks for confirmation first. The output of the command shows in a banner.
 - The usage bars show each usage window. They turn amber at the warning level and red at the pause level.
 
@@ -42,7 +44,7 @@ Safety rules:
 - Node 20 and npm
 - Python 3.11 or later
 - The GitHub CLI (`gh`), logged in (`gh auth status` shows your account)
-- A bishop config at `~/.config/bishop/config.toml`. The server reads the bishop work folder (`[factory] workdir`, default `~/.bishop`), the project repos, and the usage limits from it. Without the config, the GitHub section and the controls do not work.
+- A bishop config at `~/.config/bishop/config.toml`. The server reads the bishop work folder (`[factory] workdir`, default `~/.bishop`), the project repos, and the usage limits from it. Without the config, the GitHub section and the controls do not work. The server reads the repository of the cloud workflow from `[improve] harness_repo`, then `[notify] github_repo`; set `BISHOP_CLOUD_REPO=OWNER/REPO` to override it.
 
 ## Run it locally
 
@@ -51,7 +53,7 @@ Safety rules:
 3. Install the packages: `npm install`.
 4. Build the app and start the server: `npm start`.
 5. Open http://127.0.0.1:4310 in a browser on the same machine.
-6. Make sure that the page shows the "Local" and "GitHub" sections. The first GitHub data can take a few seconds.
+6. Make sure that the page shows the "Local", "Cloud" and "GitHub" sections. The first GitHub data can take a few seconds.
 
 To stop the server, press Ctrl+C in its terminal.
 
