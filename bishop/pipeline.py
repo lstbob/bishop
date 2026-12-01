@@ -172,6 +172,7 @@ class Factory:
             self._log(st, f"waiting for the usage limit until {resume:%H:%M}")
             return st
         st.resume_after = ""
+        st.detail = ""
         if not st.started_at:
             st.started_at = datetime.now().isoformat(timespec="seconds")
         entered = graph.clock()
@@ -344,6 +345,11 @@ class Factory:
             lines += ["**Links:** " + " · ".join(links), ""]
         if st.stop_text:
             lines += ["<details><summary>Full text</summary>", "", st.stop_text, "", "</details>", ""]
+        if st.detail:
+            detail = "\n".join(
+                "'''" if ln.strip() == "```" else ln for ln in shell.tail(st.detail, 60).splitlines()
+            )
+            lines += ["<details><summary>Output of the failed step</summary>", "", "```", detail, "```", "", "</details>", ""]
         lines += [f"**Next step:** {notify.next_step('needs_human', ref)}", "", f"Run folder: `{ctx.rd}`"]
         return "\n".join(lines)
 
