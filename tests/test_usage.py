@@ -1,8 +1,10 @@
 import json
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 from bishop import agent, usage
 
@@ -177,6 +179,42 @@ class ParseOutputTests(unittest.TestCase):
             found = agent.find_usage_limit([text], 60, NOW)
             self.assertEqual(found.kind, "5-hour")
         self.assertIsNone(agent.find_usage_limit([stream(EVENT)], 60, NOW))
+
+
+class ProbeTests(unittest.TestCase):
+    def test_probe_creates_missing_cwd(self):
+        run = mock.Mock(return_value=SimpleNamespace(stdout=json.dumps(EVENT), stderr="", returncode=0))
+        lines = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(usage.subprocess, "run", run):
+            cwd = Path(d) / "new" / "work"
+            snap = usage.probe("claude", cwd, log=lines.append)
+            self.assertTrue(cwd.is_dir())
+        self.assertIsNotNone(snap)
+        self.assertEqual(lines, [])
+
+    def test_probe_logs_exception(self):
+        run = mock.Mock(side_effect=FileNotFoundError("claude"))
+        lines = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(usage.subprocess, "run", run):
+            snap = usage.probe("claude", Path(d), log=lines.append)
+        self.assertIsNone(snap)
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("usage probe failed: FileNotFoundError"))
+
+    def test_probe_logs_missing_event(self):
+        run = mock.Mock(return_value=SimpleNamespace(stdout="", stderr="Invalid API key", returncode=1))
+        lines = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(usage.subprocess, "run", run):
+            snap = usage.probe("claude", Path(d), log=lines.append)
+        self.assertIsNone(snap)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("exit 1", lines[0])
+        self.assertIn("Invalid API key", lines[0])
+
+    def test_probe_without_log_is_silent(self):
+        run = mock.Mock(return_value=SimpleNamespace(stdout="", stderr="Invalid API key", returncode=1))
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(usage.subprocess, "run", run):
+            self.assertIsNone(usage.probe("claude", Path(d)))
 
 
 if __name__ == "__main__":
