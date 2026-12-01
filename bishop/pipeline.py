@@ -178,6 +178,7 @@ class Factory:
         st.visits = {}
         try:
             ctx.issue = gh.get_issue(owner, repo, number)
+            self.check_trust(ctx)
             if st.stage not in ("new", "waiting") or st.node not in ("", "triage", None):
                 self.claim(ctx)
             stages.default_graph(project).run(self, ctx, st.node or None, "specified" if spec_only else until)
@@ -203,6 +204,24 @@ class Factory:
                 board.owner or st.owner, board.number, ctx.issue.url, board.status_field, board.in_progress
             )
         st.claimed = True
+
+    def check_trust(self, ctx: Ctx) -> None:
+        st = ctx.st
+        owner = ctx.project.owner
+        authors = set(self.cfg.trusted_authors or [owner])
+        labelers = set(self.cfg.trusted_labelers or [owner])
+        trigger = self.cfg.trigger_label
+        facts = gh.issue_trust_facts(st.owner, st.repo, st.number, trigger)
+        if facts.author not in authors:
+            raise Stop("needs_human", f"the issue author {facts.author or 'unknown'} is not a trusted author")
+        untrusted = sorted(facts.editors - authors)
+        if untrusted:
+            raise Stop("needs_human", f"the issue was edited by {', '.join(untrusted)}, who is not a trusted author")
+        if facts.labeler not in labelers:
+            raise Stop(
+                "needs_human",
+                f"the label {trigger} was added by {facts.labeler or 'nobody'}, who is not a trusted labeler",
+            )
 
     def notify_run(self, ctx: Ctx, event: str, title_stage: str, reason: str, detail: str = "") -> None:
         st = ctx.st

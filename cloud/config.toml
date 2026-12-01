@@ -4,6 +4,8 @@ include = ["../projects/tsqr.toml"]
 [factory]
 workdir = "~/.bishop"
 executor = "cloud"
+trusted_authors = ["lstbob", "lsbobbo"]
+trusted_labelers = ["lstbob"]
 max_parallel = 1
 trigger_label = "bishop"
 auto_merge = true
