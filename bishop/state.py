@@ -72,6 +72,7 @@ class RunState:
     rated: str = ""
     sessions: dict = field(default_factory=dict)
     reviewed: dict = field(default_factory=dict)
+    ci_reruns: int = 0
 
     def advance(self, stage: str, note: str = "") -> None:
         self.stage = stage

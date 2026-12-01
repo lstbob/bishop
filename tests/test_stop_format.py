@@ -162,7 +162,7 @@ class CiUrlTests(unittest.TestCase):
         st = RunState("o", "r", 1)
         st.prs = {"r": 4}
         ctx = SimpleNamespace(st=st)
-        f = SimpleNamespace(cfg=SimpleNamespace(limits=SimpleNamespace(max_ci_rounds=3)))
+        f = SimpleNamespace(cfg=SimpleNamespace(limits=SimpleNamespace(max_ci_rounds=3, max_ci_reruns=0)))
         checks = [{"bucket": "pass", "link": "L1"}, {"bucket": "fail", "link": "L2"}]
         with mock.patch.object(gh, "pr_checks", return_value=checks), \
                 mock.patch.object(ci.time, "sleep"):

@@ -98,6 +98,8 @@ A failing test means that the product code is wrong. Every agent gets this rule 
 - The reviewer reports a weakened or tagged test as a `blocker`.
 - Review findings on locked test files go to the tests agent. A change that the guard reverts is reported to the agent and on the PR.
 
+bishop does not call an agent for a failure of the infrastructure. Code looks for known signs in the output of a gate or of a CI job: Docker, network, registry, rate limit, and credential errors. For such a gate failure the run stops with `needs_human`, and the stop comment shows the output. The start of the e2e stack runs again one time first (`e2e_up_retries`). For such a CI failure bishop runs the failed jobs again one time (`max_ci_reruns`) before the fix agent.
+
 ## Models by complexity
 
 Before the spec, one small call on `haiku` (`[models] rate`) rates the issue as simple, medium or complex. The spec stage then runs one time: on `opus` (`plan_escalate`) for a complex issue, on `sonnet` (`plan`) for all others. Set `rate = ""` to skip the rating. Use the tier table to set the model for each stage.
@@ -311,6 +313,8 @@ Commands:
 - `limit_fallback_wait_minutes`: 60
 - `max_spec_fixes`: 2
 - `max_node_visits`: 12
+- `e2e_up_retries`: 1 (reruns of a failed e2e stack start)
+- `max_ci_reruns`: 1 (reruns of failed CI jobs after an infrastructure failure)
 - `max_diff_lines`: 1500
 
 The ledger (`ledger.jsonl` in the work folder) records the cost of each agent call. Use `bishop cost` to read it.

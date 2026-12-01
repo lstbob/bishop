@@ -243,21 +243,30 @@ def pr_checks(owner: str, repo: str, pr: int) -> list[dict]:
     return []
 
 
-def failed_run_logs(owner: str, repo: str, branch: str, max_lines: int = 300) -> str:
+def _failed_runs(owner: str, repo: str, branch: str) -> list[int]:
     out = _gh([
         "run", "list", "-R", f"{owner}/{repo}", "--branch", branch,
         "--json", "databaseId,conclusion,status", "--limit", "10",
     ])
+    return [run["databaseId"] for run in json.loads(out) if run.get("conclusion") == "failure"]
+
+
+def failed_run_logs(owner: str, repo: str, branch: str, max_lines: int = 300) -> str:
     parts: list[str] = []
-    for run in json.loads(out):
-        if run.get("conclusion") != "failure":
-            continue
+    for run_id in _failed_runs(owner, repo, branch):
         proc = shell.run(
-            [GH, "run", "view", str(run["databaseId"]), "-R", f"{owner}/{repo}", "--log-failed"],
+            [GH, "run", "view", str(run_id), "-R", f"{owner}/{repo}", "--log-failed"],
             check=False,
         )
         parts.append(proc.stdout or "")
     return shell.tail("\n".join(parts), max_lines)
+
+
+def rerun_failed(owner: str, repo: str, branch: str) -> int:
+    runs = _failed_runs(owner, repo, branch)
+    for run_id in runs:
+        _gh(["run", "rerun", str(run_id), "-R", f"{owner}/{repo}", "--failed"])
+    return len(runs)
 
 
 def checks_summary(checks: list[dict]) -> str:

@@ -70,6 +70,17 @@ FAILURE_LINE = re.compile(
     r"(?i)(\berror\b|\bfail(ed|ure)?\b|exception|assert|expected|actual|traceback|panic|"
     r"\bat [\w.<>]+\(|^\s+at |-> error|warn(ing)?:)"
 )
+INFRA_LINE = re.compile(
+    r"Cannot connect to the Docker daemon|docker: command not found|docker compose.*not found|"
+    r"no space left on device|port is already allocated|address already in use|"
+    r"pull access denied|toomanyrequests|manifest unknown|TLS handshake timeout|i/o timeout|"
+    r"connection reset by peer|Temporary failure in name resolution|Could not resolve host|"
+    r"\b(429|502|503|504)\b.*(Too Many Requests|Bad Gateway|Service Unavailable|Gateway Time-?out)|"
+    r"Response status code does not indicate success: (401|403|429|5\d\d)|\bNU1301\b|"
+    r"rate limit exceeded|The runner has received a shutdown signal|No hosted runner|"
+    r"lost communication with the server",
+    re.IGNORECASE,
+)
 LOG_LINE = re.compile(r'(?i)("LogLevel":"(Warning|Error|Critical)"|\b(error|exception|fatal|panic)\b)')
 
 
@@ -83,6 +94,13 @@ def failure_excerpt(out: str, max_lines: int = 80, context: int = 2) -> str:
     if len(picked) > max_lines:
         picked = picked[:max_lines // 2] + ["[...]"] + picked[-max_lines // 2:]
     return "\n".join(picked)
+
+
+def infra_reason(out: str) -> str:
+    for line in (out or "").splitlines():
+        if INFRA_LINE.search(line):
+            return line.strip()[:200]
+    return ""
 
 
 def log_excerpt(out: str, max_lines: int = 40, max_chars: int = 600) -> str:
