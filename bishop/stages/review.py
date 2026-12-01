@@ -1,8 +1,31 @@
 """Review node with the finding filter."""
 from __future__ import annotations
 
-from bishop import agent, globs, review as rules
+from bishop import agent, gitops, globs, review as rules
 from bishop.graph import Stop
+
+
+FULL_SCOPE = (
+    "Run `git diff origin/{base}...HEAD` and `git log origin/{base}..HEAD` in each writable worktree: "
+    "{worktrees}. Read the changed files in full, not only the diff."
+)
+ROUND_SCOPE = (
+    "This is review round {round}. Review only the changes after the previous round. Run these commands:\n"
+    "{commands}\n"
+    "Make sure that each finding of the earlier round is fixed. Look for new defects only in these changes. "
+    "Do not read a file again if it did not change after the previous round. "
+    "`git diff origin/{base}...HEAD` shows the full change if you need it for context."
+)
+
+
+def scope_text(ctx, n: int, values: dict) -> str:
+    if n == 1 or not ctx.st.reviewed:
+        return FULL_SCOPE.format(base=values["base"], worktrees=values["worktrees"])
+    writable = ctx.writable()
+    commands = "\n".join(
+        f"- `git -C {writable[repo]} diff {sha}..HEAD`" for repo, sha in ctx.st.reviewed.items() if repo in writable
+    )
+    return ROUND_SCOPE.format(round=n, commands=commands, base=values["base"])
 
 
 def changed_files(ctx) -> dict[str, list[str]]:
@@ -20,14 +43,17 @@ def run(f, ctx) -> str:
     if n > 1 and st.reviews:
         previous = rules.render_fix_list(st.reviews[-1].get("findings", [])) or "none"
     f._log(st, f"review round {n}")
+    model = st.models["review"] if n == 1 else (cfg.models.rereview or st.models["review"])
     result = f.call(
-        ctx, role="review", model=st.models["review"], prompt="review", schema=agent.REVIEW_SCHEMA,
-        log_name=f"review-{n}", read_only=True, extra={"round": str(n), "previous_reviews": previous},
+        ctx, role="review", model=model, prompt="review", schema=agent.REVIEW_SCHEMA,
+        log_name=f"review-{n}", read_only=True,
+        extra={"round": str(n), "previous_reviews": previous, "review_scope": scope_text(ctx, n, f.values(ctx))},
     )
+    st.reviewed = {repo: gitops.head_sha(wt) for repo, wt in ctx.writable().items()}
     kept, dropped = rules.filter_findings(result.data.get("findings", []), changed_files(ctx))
     data = {**result.data, "findings": kept}
     st.reviews.append(data)
-    comment = rules.render_markdown(data, n, st.models["review"])
+    comment = rules.render_markdown(data, n, model)
     if dropped:
         comment += f"\nbishop dropped {len(dropped)} findings about files outside the diff\n"
     st.pending_comments.append(comment)

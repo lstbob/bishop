@@ -42,7 +42,7 @@ Title: {{issue_title}}
 
 ## What to do
 
-1. Run `git diff origin/{{base}}...HEAD` and `git log origin/{{base}}..HEAD` in each writable worktree: {{worktrees}}. Read the changed files in full, not only the diff.
+1. {{review_scope}}
 2. Read the project instructions in `{{run_dir}}/CLAUDE.md`. Check each rule that applies to the changed code.
 3. Check each acceptance criterion. Run the verify commands if they help you to prove a finding:
 {{verify_commands}}

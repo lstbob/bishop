@@ -60,6 +60,7 @@ def prompt_values(f, ctx, **extra: str) -> dict[str, str]:
         "impl_notes": st.impl.get("notes_for_reviewer", ""),
         "round": str(st.review_round),
         "previous_reviews": "none",
+        "review_scope": "",
     }
     values.update(extra)
     return values

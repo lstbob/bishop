@@ -11,8 +11,13 @@ from pathlib import Path
 DEFAULT_TIERS = {
     "simple": {"implement": "haiku", "fix": "haiku", "review": "sonnet", "tests": "haiku", "security": "sonnet"},
     "medium": {"implement": "sonnet", "fix": "sonnet", "review": "opus", "tests": "sonnet", "security": "opus"},
-    "complex": {"implement": "opus", "fix": "opus", "review": "opus", "tests": "opus", "security": "opus"},
+    "complex": {"implement": "sonnet", "fix": "sonnet", "review": "opus", "tests": "sonnet", "security": "opus"},
 }
+DEFAULT_EFFORTS = {
+    "rate": "low", "spec": "high", "review": "high", "security": "high",
+    "tests": "medium", "implement": "medium", "fix": "medium",
+}
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 TIER_ROLES = {"implement", "fix", "review", "tests", "security"}
 NOTIFY_EVENTS = {"needs_human", "failed", "circuit_open", "daily_budget", "done", "waiting_limit",
                  "usage_warning", "usage_pause", "improve_pr", "improve_merged", "review_needed"}
@@ -26,6 +31,8 @@ def _default_tiers() -> dict[str, dict[str, str]]:
 class Models:
     plan: str = "sonnet"
     plan_escalate: str = "opus"
+    rate: str = "haiku"
+    rereview: str = "sonnet"
     tiers: dict[str, dict[str, str]] = field(default_factory=_default_tiers)
 
 
@@ -86,6 +93,8 @@ class AgentCfg:
     permission_mode: str = "auto"
     effort: str = "high"
     claude_bin: str = "claude"
+    reuse_session: bool = False
+    efforts: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_EFFORTS))
 
 
 @dataclass
@@ -222,6 +231,9 @@ class Config:
                 return project
         raise KeyError(f"no project lists {owner}/{repo}")
 
+    def effort_for(self, role: str) -> str:
+        return self.agent.efforts.get(role, self.agent.effort)
+
     def model_for(self, complexity: str, role: str) -> str:
         tier = complexity if complexity in self.models.tiers else "medium"
         return self.models.tiers[tier][role]
@@ -329,6 +341,16 @@ def _parse_models(data: dict) -> Models:
     return models
 
 
+def _parse_agent(data: dict) -> AgentCfg:
+    efforts_in = data.pop("efforts", {})
+    agent = _fill("agent", AgentCfg, data)
+    for role, effort in efforts_in.items():
+        if effort not in EFFORTS:
+            raise ValueError(f"agent.efforts: {role} must be one of {', '.join(EFFORTS)}")
+        agent.efforts[role] = effort
+    return agent
+
+
 def _resolve_path(raw: str, base: Path) -> Path:
     path = Path(raw).expanduser()
     if not path.is_absolute():
@@ -425,7 +447,7 @@ def load_config(path: Path | None) -> Config:
     executor = factory.get("executor", "any")
     if executor not in EXECUTORS:
         raise ValueError("factory: executor must be any, local or cloud")
-    agent = _fill("agent", AgentCfg, dict(data.get("agent", {})))
+    agent = _parse_agent(dict(data.get("agent", {})))
     notify = _fill("notify", Notify, dict(data.get("notify", {})))
     bad = [e for e in notify.on if e not in NOTIFY_EVENTS]
     if bad:
