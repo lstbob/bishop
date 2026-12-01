@@ -330,6 +330,16 @@ To reset an open circuit in the cloud, start the workflow by hand with `reset_ci
 
 Warning: the agents run commands on the runner. Use a token with the smallest scope that works.
 
+## Trusted issues
+
+bishop runs an issue only when these 3 conditions are true:
+
+1. The issue author is in `trusted_authors`.
+2. Every person who edited the issue text or renamed the title is in `trusted_authors`.
+3. The person who added the trigger label last is in `trusted_labelers`.
+
+If a condition is false, the run stops as `needs_human` and bishop comments the reason. Both settings are lists of GitHub logins in `[factory]`. An empty list means the project owner only.
+
 ## Labels
 
 | Label | Meaning |

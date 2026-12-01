@@ -63,6 +63,58 @@ def get_issue(owner: str, repo: str, number: int) -> Issue:
     )
 
 
+TRUST_QUERY = """
+query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    issue(number: $number) {
+      author { login }
+      userContentEdits(first: 100) { nodes { editor { login } } }
+      timelineItems(itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT], last: 100) {
+        nodes {
+          __typename
+          ... on LabeledEvent { actor { login } label { name } }
+          ... on RenamedTitleEvent { actor { login } }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+@dataclass
+class TrustFacts:
+    author: str
+    editors: set[str]
+    labeler: str | None
+
+
+def parse_trust_facts(data: dict, trigger_label: str) -> TrustFacts:
+    issue = data["data"]["repository"]["issue"]
+    author = (issue.get("author") or {}).get("login") or ""
+    editors = {
+        (node.get("editor") or {}).get("login") or ""
+        for node in issue["userContentEdits"]["nodes"]
+    }
+    labeler = None
+    for node in issue["timelineItems"]["nodes"]:
+        login = (node.get("actor") or {}).get("login") or ""
+        if node["__typename"] == "RenamedTitleEvent":
+            editors.add(login)
+        elif node["__typename"] == "LabeledEvent" and (node.get("label") or {}).get("name") == trigger_label:
+            labeler = login
+    editors.discard(author)
+    return TrustFacts(author, editors, labeler)
+
+
+def issue_trust_facts(owner: str, repo: str, number: int, trigger_label: str) -> TrustFacts:
+    out = _gh([
+        "api", "graphql", "-f", f"query={TRUST_QUERY}",
+        "-F", f"owner={owner}", "-F", f"repo={repo}", "-F", f"number={number}",
+    ])
+    return parse_trust_facts(json.loads(out), trigger_label)
+
+
 def list_labeled(owner: str, repo: str, label: str) -> list[tuple[int, str]]:
     out = _gh([
         "issue", "list", "-R", f"{owner}/{repo}", "--label", label,
