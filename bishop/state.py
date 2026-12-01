@@ -68,6 +68,7 @@ class RunState:
     ci_url: str = ""
     awaiting_merge: bool = False
     held_files: list = field(default_factory=list)
+    status_comment: int = 0
 
     def advance(self, stage: str, note: str = "") -> None:
         self.stage = stage

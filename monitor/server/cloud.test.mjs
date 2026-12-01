@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cloudItems, cloudWatcher, parseCloudLog } from './cloud.mjs';
+import { cloudItems, cloudWatcher, parseCloudLog, parseStateComment } from './cloud.mjs';
 
 const run = (id, status, conclusion = null) => ({
   id, status, conclusion, event: 'schedule', created_at: '2026-12-01T21:00:00Z',
@@ -80,4 +80,36 @@ test('cloudItems queues an issue with only the trigger label and skips merged on
   const issues = [issue(4, ['bishop']), issue(5, ['bishop:merged'])];
   const items = cloudItems(repos(issues), [], 'bishop');
   assert.deepEqual(items.map((i) => [i.ref, i.state]), [['o/r#4', 'Queued']]);
+});
+
+const stateBody = (json) => `**bishop status:** step \`spec\`\n\n<!-- bishop:state ${json} -->`;
+
+test('parseStateComment returns the state object', () => {
+  const s = parseStateComment(stateBody('{"owner":"o","repo":"r","number":1,"node":"spec"}'));
+  assert.deepEqual(s, { owner: 'o', repo: 'r', number: 1, node: 'spec' });
+});
+
+test('parseStateComment returns null for a body without a marker', () => {
+  assert.equal(parseStateComment('hello'), null);
+  assert.equal(parseStateComment(null), null);
+});
+
+test('parseStateComment returns null for broken JSON', () => {
+  assert.equal(parseStateComment(stateBody('{"owner":')), null);
+});
+
+test('parseStateComment returns null for a JSON array', () => {
+  assert.equal(parseStateComment(stateBody('[1,2]')), null);
+});
+
+test('parseStateComment reads a note with an escaped arrow', () => {
+  const s = parseStateComment(stateBody('{"history":[{"note":"a --\\u003e b"}]}'));
+  assert.equal(s.history[0].note, 'a --> b');
+});
+
+test('cloudItems items have no run yet', () => {
+  const issues = [{ number: 9, title: 't', labels: ['bishop'], url: 'u', updatedAt: '2026-12-01T00:00:00Z' }];
+  const items = cloudItems([{ repo: 'o/r', issues, prs: [] }], [], 'bishop');
+  assert.equal(items.length, 1);
+  assert.equal(items[0].run, null);
 });

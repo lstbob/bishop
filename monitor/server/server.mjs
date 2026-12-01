@@ -65,8 +65,8 @@ async function api(pathname, res) {
   }
   if (pathname === '/api/cloud') {
     const config = await readConfig();
-    const [runs, github] = await Promise.all([readRuns(config.workdir), readGithub(config)]);
-    return sendJson(res, 200, await readCloud(config, runs, github));
+    const [runs, github, graph] = await Promise.all([readRuns(config.workdir), readGithub(config), readGraph()]);
+    return sendJson(res, 200, await readCloud(config, runs, github, graph));
   }
   if (pathname === '/api/log') {
     return sendJson(res, 200, { lines: await readLog() });

@@ -170,6 +170,21 @@ def comment(owner: str, repo: str, number: int, body: str) -> None:
     _gh(["issue", "comment", str(number), "-R", f"{owner}/{repo}", "--body-file", "-"], input=body)
 
 
+def create_comment(owner: str, repo: str, number: int, body: str) -> int:
+    out = _gh(
+        ["api", f"repos/{owner}/{repo}/issues/{number}/comments", "--input", "-"],
+        input=json.dumps({"body": body}),
+    )
+    return int(json.loads(out)["id"])
+
+
+def update_comment(owner: str, repo: str, comment_id: int, body: str) -> None:
+    _gh(
+        ["api", "-X", "PATCH", f"repos/{owner}/{repo}/issues/comments/{comment_id}", "--input", "-"],
+        input=json.dumps({"body": body}),
+    )
+
+
 def create_pr(
     owner: str, repo: str, head: str, base: str, title: str, body: str, draft: bool = True
 ) -> int:

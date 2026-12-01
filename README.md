@@ -316,6 +316,8 @@ The target repositories get no bishop files.
 
 To start the chain by hand, start the workflow `bishop-cloud` from the Actions tab or from the GitHub phone app.
 
+With the factory setting `publish_state = true` (set in `cloud/config.toml`), bishop writes one status comment on the issue and edits it after each step. The comment holds the run state, so bishop-monitor can show the steps of a cloud run.
+
 Add these secrets to the `lstbob/bishop` repository:
 
 1. `BISHOP_GH_TOKEN`: a token with repo and workflow scopes on the target repositories. bishop also uses this token for GitHub Packages.
