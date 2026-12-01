@@ -100,15 +100,19 @@ A failing test means that the product code is wrong. Every agent gets this rule 
 
 ## Models by complexity
 
-The spec stage uses `sonnet`. If the spec stage rates the issue `complex`, `opus` specifies the issue again. Use the tier table to set the model for each stage.
+Before the spec, one small call on `haiku` (`[models] rate`) rates the issue as simple, medium or complex. The spec stage then runs one time: on `opus` (`plan_escalate`) for a complex issue, on `sonnet` (`plan`) for all others. Set `rate = ""` to skip the rating. Use the tier table to set the model for each stage.
 
 | Complexity | implement | fix | review | tests | security |
 | --- | --- | --- | --- | --- | --- |
 | simple | haiku | haiku | sonnet | haiku | sonnet |
 | medium | sonnet | sonnet | opus | sonnet | opus |
-| complex | opus | opus | opus | opus | opus |
+| complex | sonnet | sonnet | opus | sonnet | opus |
 
 Change the tiers in `[models.tiers.*]`. Use `--complexity` to force a tier.
+
+Review round 2 and later runs on `[models] rereview` (default `sonnet`) and reads only the changes after the previous round. Set `rereview = ""` to use the tier model for all rounds.
+
+The table `[agent.efforts]` sets the effort for each role. The defaults are `high` for spec, review and security, `medium` for tests, implement and fix, and `low` for rate. All other roles use `[agent] effort`.
 
 ## Install
 

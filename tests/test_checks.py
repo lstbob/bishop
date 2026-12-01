@@ -34,7 +34,7 @@ ALL_VALUES = {k: "v" for k in (
     "owner repo number issue_title issue_body branch base run_dir context_repos verify_commands plan "
     "acceptance files test_strategy tests_to_add requirements features context test_globs e2e_root "
     "e2e_hint worktrees traceability gates_table progress iteration trigger findings impl_notes round "
-    "previous_reviews"
+    "previous_reviews review_scope"
 ).split()}
 
 

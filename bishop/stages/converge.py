@@ -35,13 +35,13 @@ def _agent(f, ctx, first: bool, trigger: str, findings: str) -> dict:
     if first:
         result = f.call(
             ctx, role="implement", model=st.models["implement"], prompt="implement",
-            schema=agent.IMPL_SCHEMA, log_name=f"implement-{st.iteration}", read_only=False,
+            schema=agent.IMPL_SCHEMA, log_name=f"implement-{st.iteration}", read_only=False, session="build",
         )
     else:
         result = f.call(
             ctx, role="fix", model=st.models["fix"], prompt="converge", schema=agent.FIX_SCHEMA,
             log_name=f"converge-{st.iteration}", read_only=False,
-            extra={"trigger": trigger, "findings": findings},
+            extra={"trigger": trigger, "findings": findings}, session="build",
         )
     return result.data
 

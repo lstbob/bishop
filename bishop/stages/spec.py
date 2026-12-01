@@ -24,24 +24,36 @@ def _suffix(ctx) -> str:
 def _call(f, ctx, model: str, name: str):
     return f.call(
         ctx, role="spec", model=model, prompt="spec", schema=agent.SPEC_SCHEMA,
-        log_name=name, read_only=True, suffix=_suffix(ctx),
+        log_name=name, read_only=True, suffix=_suffix(ctx), session="spec",
     )
+
+
+def _rated(f, ctx) -> str:
+    st, cfg = ctx.st, f.cfg
+    if ctx.complexity_override:
+        return ctx.complexity_override
+    if not st.rated:
+        if not cfg.models.rate:
+            st.rated = "medium"
+        else:
+            result = f.call(
+                ctx, role="rate", model=cfg.models.rate, prompt="rate", schema=agent.RATE_SCHEMA,
+                log_name="rate", read_only=True,
+            )
+            st.rated = result.data.get("complexity", "medium")
+            f._log(st, f"rated {st.rated}: {result.data.get('reason', '')}")
+    return st.rated
 
 
 def run(f, ctx) -> str:
     st, cfg = ctx.st, f.cfg
     retry = bool(st.lint_errors) and bool(st.models)
-    model = st.models["plan"] if retry else cfg.models.plan
+    if retry:
+        model = st.models["plan"]
+    else:
+        model = cfg.models.plan_escalate if _rated(f, ctx) == "complex" else cfg.models.plan
     f._log(st, "specifying")
     result = _call(f, ctx, model, f"spec-{st.spec_fixes}")
-    escalate = cfg.models.plan_escalate
-    if (
-        not retry and result.data.get("decision") == "go"
-        and result.data.get("complexity") == "complex" and escalate != model
-    ):
-        f._log(st, f"complex issue; specifying again with {escalate}")
-        model = escalate
-        result = _call(f, ctx, model, "spec-escalated")
     data = result.data
     st.plan = data
     st.spec_feedback = ""

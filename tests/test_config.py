@@ -108,7 +108,7 @@ class ConfigTest(unittest.TestCase):
             self.assertEqual(cfg.models.plan, "haiku")
             self.assertEqual(cfg.model_for("simple", "implement"), "sonnet")
             self.assertEqual(cfg.model_for("simple", "fix"), "haiku")
-            self.assertEqual(cfg.model_for("complex", "fix"), "opus")
+            self.assertEqual(cfg.model_for("complex", "fix"), "sonnet")
 
     def test_max_parallel_must_be_1_to_3(self):
         with tempfile.TemporaryDirectory() as d:

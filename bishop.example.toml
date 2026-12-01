@@ -47,3 +47,4 @@ assignee = "lstbob"
 [agent]
 permission_mode = "auto"
 effort = "high"
+# reuse_session = false    # true: a retry in the same stage continues the earlier Claude session

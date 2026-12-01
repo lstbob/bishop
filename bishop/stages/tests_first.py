@@ -73,7 +73,7 @@ def run(f, ctx) -> str:
     f._log(st, "writing tests first")
     result = f.call(
         ctx, role="tests", model=st.models["tests"], prompt="tests", schema=agent.TESTS_SCHEMA,
-        log_name=f"tests-{st.red_retries}", read_only=False, suffix=suffix,
+        log_name=f"tests-{st.red_retries}", read_only=False, suffix=suffix, session="tests",
     )
     if result.data.get("status") == "blocked":
         raise Stop("needs_human", "tests: " + result.data.get("summary", ""))
@@ -109,7 +109,7 @@ def _repair(f, ctx, issues: list[dict]) -> None:
     )
     f.call(
         ctx, role="tests", model=st.models["tests"], prompt="tests", schema=agent.TESTS_SCHEMA,
-        log_name=f"tests-repair-{st.iteration}", read_only=False, suffix=suffix,
+        log_name=f"tests-repair-{st.iteration}", read_only=False, suffix=suffix, session="tests",
     )
     named = {i["file"] for i in issues}
     for repo, wt in ctx.writable().items():
