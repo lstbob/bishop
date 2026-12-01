@@ -4,6 +4,7 @@ include = ["../projects/tsqr.toml"]
 [factory]
 workdir = "~/.bishop"
 executor = "cloud"
+publish_state = true
 trusted_authors = ["lstbob", "lsbobbo"]
 trusted_labelers = ["lstbob"]
 max_parallel = 1

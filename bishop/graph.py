@@ -76,7 +76,10 @@ class Graph:
         errors += [f"node {n} is unreachable" for n in self.order if n not in reachable]
         return errors
 
-    def run(self, f, ctx, resume_from: str | None = None, stop_after: str | None = None) -> None:
+    def run(
+        self, f, ctx, resume_from: str | None = None, stop_after: str | None = None,
+        on_step: Callable[[], None] | None = None,
+    ) -> None:
         st = ctx.st
         limit = f.cfg.limits.max_node_visits
         node = resume_from if resume_from in self.nodes else self.start
@@ -110,6 +113,8 @@ class Graph:
             if label == "ok" and current.checkpoint:
                 st.advance(current.checkpoint, f"after {node}")
             state.save(st, ctx.rd)
+            if on_step:
+                on_step()
             if label == "ok" and current.checkpoint and stop_after and _reached(
                 current.checkpoint, stop_after
             ):
