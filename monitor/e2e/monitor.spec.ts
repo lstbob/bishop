@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
 
-test('page shows Local and GitHub sections and the watcher bar', async ({ page }) => {
+test('page shows Local, Cloud and GitHub sections and the watcher bar', async ({ page }) => {
   await page.goto('/');
   await expect(page).toHaveTitle('bishop-monitor');
   await expect(page.getByRole('heading', { name: 'Local', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cloud', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'GitHub', exact: true })).toBeVisible();
   await expect(page.getByTestId('watcher-bar')).toBeVisible();
 });
@@ -19,6 +20,15 @@ test('a POST to /api/pause is rejected in read-only mode', async ({ page }) => {
   await page.goto('/');
   const status = await page.evaluate(async () => {
     const r = await fetch('/api/pause', { method: 'POST', headers: { 'X-Bishop-Monitor': '1' } });
+    return r.status;
+  });
+  expect(status).toBe(403);
+});
+
+test('a POST to /api/cloud/start is rejected in read-only mode', async ({ page }) => {
+  await page.goto('/');
+  const status = await page.evaluate(async () => {
+    const r = await fetch('/api/cloud/start', { method: 'POST', headers: { 'X-Bishop-Monitor': '1' } });
     return r.status;
   });
   expect(status).toBe(403);

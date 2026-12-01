@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { ControlResult, GithubData, LocalData, LogData } from './models';
+import { CloudData, ControlResult, GithubData, LocalData, LogData } from './models';
 
 @Injectable({ providedIn: 'root' })
 export class LocalService {
@@ -78,5 +78,45 @@ export class GithubService {
       },
       error: (e) => this.error.set(`GitHub API failed: ${e.message}`),
     });
+  }
+}
+
+@Injectable({ providedIn: 'root' })
+export class CloudService {
+  private readonly http = inject(HttpClient);
+  readonly data = signal<CloudData | null>(null);
+  readonly error = signal<string | null>(null);
+  readonly notice = signal<string | null>(null);
+  readonly busy = signal(false);
+
+  refresh(): void {
+    this.http.get<CloudData>('/api/cloud').subscribe({
+      next: (d) => {
+        this.data.set(d);
+        this.error.set(null);
+      },
+      error: (e) => this.error.set(`Cloud API failed: ${e.message}`),
+    });
+  }
+
+  start(): void {
+    this.busy.set(true);
+    this.notice.set(null);
+    this.http
+      .post<ControlResult>('/api/cloud/start', {}, {
+        headers: { 'X-Bishop-Monitor': '1', 'Content-Type': 'application/json' },
+      })
+      .subscribe({
+        next: (r) => {
+          this.busy.set(false);
+          this.error.set(null);
+          this.notice.set(r.output);
+          this.refresh();
+        },
+        error: (e) => {
+          this.busy.set(false);
+          this.error.set(`Cloud start failed: ${e.error?.output || e.error?.error || e.message}`);
+        },
+      });
   }
 }

@@ -37,6 +37,8 @@ export async function readConfig() {
   return {
     workdir: expand(main.factory?.workdir ?? '~/.bishop'),
     triggerLabel: main.factory?.trigger_label ?? 'bishop',
+    cloudRepo: process.env.BISHOP_CLOUD_REPO || main.improve?.harness_repo || main.notify?.github_repo || null,
+    cloudWorkflow: 'bishop-cloud.yml',
     repos: [...repos],
     thresholds: {
       pauseAt: main.limits?.usage_pause_at ?? 0.7,
@@ -193,9 +195,14 @@ const reduceChecks = (rollup) => {
   return 'success';
 };
 
-async function gh(args) {
+export async function gh(args) {
   const { stdout } = await run('gh', args, { timeout: 30_000, maxBuffer: 8 * 1024 * 1024 });
   return JSON.parse(stdout);
+}
+
+export async function ghText(args) {
+  const { stdout } = await run('gh', args, { timeout: 30_000, maxBuffer: 16 * 1024 * 1024 });
+  return stdout;
 }
 
 async function readRepo(repo, triggerLabel) {
