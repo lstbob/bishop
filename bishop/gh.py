@@ -84,6 +84,7 @@ BISHOP_LABELS = {
     "bishop:approve": ("0e8a16", "Add this label to let a paused bishop continue"),
     "bishop:improve": ("1d76db", "bishop opened this to stop a repeated failure"),
     "bishop:local": ("bfd4f2", "Run this issue only on the local bishop watcher"),
+    "bishop:retry": ("0e8a16", "Add this label to run a failed or stopped issue again from its last step"),
 }
 
 
