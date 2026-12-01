@@ -180,6 +180,7 @@ export interface CloudItem {
   labels: string[];
   updatedAt: string;
   pr: { number: number; url: string; checks: GhPr['checks'] } | null;
+  run: RunView | null;
 }
 
 export interface CloudData {
@@ -189,5 +190,6 @@ export interface CloudData {
   step: string | null;
   items: CloudItem[];
   log: string[];
+  graph: StageGraph;
   error: string | null;
 }

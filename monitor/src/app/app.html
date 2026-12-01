@@ -17,6 +17,15 @@
 
 <main>
   <section>
+    <h2>Cloud</h2>
+    @if (cloud.data(); as c) {
+      <app-cloud-panel [data]="c" />
+    } @else {
+      <p class="muted">Loading...</p>
+    }
+  </section>
+
+  <section>
     <h2>Local</h2>
     @if (local.data(); as d) {
       <app-watcher-bar
@@ -35,15 +44,6 @@
       <p class="muted">Loading...</p>
     }
     <app-log-view [lines]="local.log()" />
-  </section>
-
-  <section>
-    <h2>Cloud</h2>
-    @if (cloud.data(); as c) {
-      <app-cloud-panel [data]="c" />
-    } @else {
-      <p class="muted">Loading...</p>
-    }
   </section>
 
   <section>

@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from bishop import agent, followup, gh, gitops, graph, improve, ledger, notify, prompts, shell, state, usage, values
+from bishop import agent, followup, gh, gitops, graph, improve, ledger, notify, prompts, publish, shell, state, usage, values
 from bishop.config import Config, E2ECfg, Project, e2e_for
 from bishop.graph import Stop
 from bishop.state import RunState
@@ -182,7 +182,10 @@ class Factory:
             self.check_trust(ctx)
             if st.stage not in ("new", "waiting") or st.node not in ("", "triage", None):
                 self.claim(ctx)
-            stages.default_graph(project).run(self, ctx, st.node or None, "specified" if spec_only else until)
+            stages.default_graph(project).run(
+                self, ctx, st.node or None, "specified" if spec_only else until,
+                on_step=lambda: self.publish_state(st),
+            )
         except Stop as stop:
             self._handle_stop(ctx, stop)
         except Exception as exc:
@@ -190,7 +193,12 @@ class Factory:
         finally:
             st.active_seconds += graph.clock() - entered
             state.save(st, rd)
+            self.publish_state(st)
+            state.save(st, rd)
         return st
+
+    def publish_state(self, st: RunState) -> None:
+        publish.publish(st, getattr(self.cfg, "publish_state", False), self.now(), self._log_plain)
 
     def claim(self, ctx: Ctx) -> None:
         st, board = ctx.st, ctx.project.board

@@ -1,4 +1,5 @@
 import { gh, ghText } from './sources.mjs';
+import { mapRun } from './mapRun.mjs';
 
 export const CLOUD_STATES = [
   ['bishop:in-progress', 'Working'],
@@ -11,6 +12,7 @@ export const CLOUD_STATES = [
 
 const CLOUD_TTL_MS = 30_000;
 const LOG_LINE_RE = /^\d{4}-\d\d-\d\dT[\d:.]+Z (\d\d:\d\d:\d\d .*)$/;
+const STATE_RE = /<!-- bishop:state (.*?) -->/s;
 
 export function cloudWatcher(runs) {
   const open = runs.find((r) => r.status !== 'completed');
@@ -35,6 +37,17 @@ export function parseCloudLog(text, limit = 150) {
   return kept.slice(-limit);
 }
 
+export function parseStateComment(body) {
+  const m = String(body ?? '').match(STATE_RE);
+  if (!m) return null;
+  try {
+    const state = JSON.parse(m[1]);
+    return state && typeof state === 'object' && !Array.isArray(state) ? state : null;
+  } catch {
+    return null;
+  }
+}
+
 export function cloudItems(repos, localRuns, triggerLabel) {
   const local = new Set(localRuns.filter((r) => r.group !== 'Done').map((r) => r.ref));
   const items = [];
@@ -49,7 +62,7 @@ export function cloudItems(repos, localRuns, triggerLabel) {
       const branch = new RegExp('^(feature|bugfix)/' + number + '-');
       const found = prs.find((p) => branch.test(p.headRefName));
       const pr = found ? { number: found.number, url: found.url, checks: found.checks } : null;
-      items.push({ ref: `${repo}#${number}`, repo, number, title, url, state, labels, updatedAt, pr });
+      items.push({ ref: `${repo}#${number}`, repo, number, title, url, state, labels, updatedAt, pr, run: null });
     }
   }
   return items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
@@ -81,6 +94,19 @@ async function readCloudLog(config, id) {
   }
 }
 
+async function readItemRun(item) {
+  try {
+    const comments = await gh(['api', `repos/${item.repo}/issues/${item.number}/comments?per_page=100`]);
+    for (let n = comments.length - 1; n >= 0; n--) {
+      const state = parseStateComment(comments[n].body);
+      if (state) return mapRun(state);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 async function readStep(config, id) {
   try {
     const data = await gh(['api', `repos/${config.cloudRepo}/actions/runs/${id}/jobs`]);
@@ -91,7 +117,7 @@ async function readStep(config, id) {
   }
 }
 
-export async function readCloud(config, localRuns, github) {
+export async function readCloud(config, localRuns, github, graph) {
   const empty = { state: 'stopped', run: null, last: null };
   if (!config.cloudRepo) {
     return {
@@ -101,12 +127,14 @@ export async function readCloud(config, localRuns, github) {
       step: null,
       items: [],
       log: [],
+      graph,
       error: 'No cloud repository in the config.',
     };
   }
   const now = Date.now();
   if (cloudCache && cloudCache.expires > now) return cloudCache.value;
-  const items = cloudItems(github.repos, localRuns, config.triggerLabel);
+  const base = cloudItems(github.repos, localRuns, config.triggerLabel);
+  const items = await Promise.all(base.map(async (i) => ({ ...i, run: await readItemRun(i) })));
   let data;
   try {
     data = await gh(['api', `repos/${config.cloudRepo}/actions/workflows/${config.cloudWorkflow}/runs?per_page=10`]);
@@ -118,6 +146,7 @@ export async function readCloud(config, localRuns, github) {
       step: null,
       items,
       log: [],
+      graph,
       error: String(err.stderr || err.message).slice(0, 300),
     };
   }
@@ -131,6 +160,7 @@ export async function readCloud(config, localRuns, github) {
     step,
     items,
     log,
+    graph,
     error: null,
   };
   cloudCache = { value, expires: now + CLOUD_TTL_MS };

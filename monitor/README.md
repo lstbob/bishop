@@ -8,7 +8,7 @@ bishop-monitor is a local dashboard for the bishop software factory. Its code is
 - All runs, grouped as Working, Needs human, Ready to merge, Failed, Waiting, and Done.
 - The Ready to merge group holds the runs that wait for a person to merge their PRs. The expanded row lists the files on the review list. These runs have no Stop button and no Resume button.
 - The processes of the watcher and the last 150 log lines.
-- The Cloud section shows the bishop watcher that runs in GitHub Actions (the workflow `bishop-cloud.yml`): its state, the active run and its step, and the issues that the cloud watcher works on, with their pull requests. GitHub gives the log of a cloud run only after the run ends, so the section shows the log of the last finished run.
+- The Cloud section is the first section. It shows the bishop watcher that runs in GitHub Actions (the workflow `bishop-cloud.yml`): its state, the active run and its step, and the issues that the cloud watcher works on, with their pull requests. Expand a cloud run (▸) to see its stage graph. The server reads the run state from the status comment that bishop writes on the issue when `publish_state` is on. GitHub gives the log of a cloud run only after the run ends, so the section shows the log of the last finished run.
 - Open issues with bishop labels, open pull requests, and GitHub Actions runs for each repository.
 - All open pull requests of the bishop repositories in one table, with the check status.
 - The PR and CI columns link the pull requests and the last CI run. Last note shows two lines; the expanded row shows the full note.
@@ -53,7 +53,7 @@ Safety rules:
 3. Install the packages: `npm install`.
 4. Build the app and start the server: `npm start`.
 5. Open http://127.0.0.1:4310 in a browser on the same machine.
-6. Make sure that the page shows the "Local", "Cloud" and "GitHub" sections. The first GitHub data can take a few seconds.
+6. Make sure that the page shows the "Cloud", "Local" and "GitHub" sections. The first GitHub data can take a few seconds.
 
 To stop the server, press Ctrl+C in its terminal.
 

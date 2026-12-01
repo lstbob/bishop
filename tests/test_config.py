@@ -77,6 +77,13 @@ class ConfigTest(unittest.TestCase):
             with self.assertRaises(KeyError):
                 cfg.project_for("acme", "other")
 
+    def test_publish_state_flag(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(load_config(write_config(Path(d))).publish_state)
+        with tempfile.TemporaryDirectory() as d:
+            main = MAIN + "publish_state = true\n"
+            self.assertTrue(load_config(write_config(Path(d), main=main)).publish_state)
+
     def test_review_paths(self):
         with tempfile.TemporaryDirectory() as d:
             project = PROJECT.replace('repos = ["api", "ui"]', 'repos = ["api", "ui"]\nreview_paths = [".github/**"]')
