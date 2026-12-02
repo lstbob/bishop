@@ -13,13 +13,15 @@ from bishop.state import RunState
 
 
 def make_factory(workdir, **over):
+    project = SimpleNamespace(owner="o", repos=["r"])
     cfg = SimpleNamespace(
         workdir=Path(workdir), max_parallel=2, trigger_label="bishop", executor="any",
         max_cost_usd_per_day=over.get("day", 150.0),
         max_consecutive_failures=over.get("failures", 3),
-        limits=Limits(), notify=Notify(), improve=Improve(), projects=[SimpleNamespace(owner="o", repos=["r"])],
+        limits=Limits(), notify=Notify(), improve=Improve(), projects=[project],
+        trusted_labelers=[], publish_state=False, project_for=lambda owner, repo: project,
     )
-    cfg.agent = SimpleNamespace(claude_bin="claude")
+    cfg.agent = SimpleNamespace(claude_bin="claude", keep_env=[], reuse_session=False)
     usage.save_snapshot(cfg.workdir, usage.Snapshot(datetime.now().astimezone().isoformat(), []))
     return Factory(cfg, log=lambda msg: None)
 
@@ -31,6 +33,7 @@ class ApproveLabelTests(unittest.TestCase):
             reset = int(datetime.now().astimezone().timestamp()) + 3600
             usage.write_pause(Path(d), {"status": "paused", "resets_at": reset, "manual": False})
             with mock.patch.object(gh, "list_labeled", return_value=[(7, "t")]), \
+                    mock.patch.object(gh, "issue_trust_facts", return_value=gh.TrustFacts("o", set(), "o")), \
                     mock.patch.object(gh, "edit_labels") as edit, \
                     mock.patch.object(gh, "comment") as comment:
                 self.assertTrue(f._approve_by_label())
@@ -43,6 +46,7 @@ class ApproveLabelTests(unittest.TestCase):
             f = make_factory(d)
             usage.pause(Path(d), datetime.now().astimezone())
             with mock.patch.object(gh, "list_labeled", return_value=[(7, "t")]), \
+                    mock.patch.object(gh, "issue_trust_facts", return_value=gh.TrustFacts("o", set(), "o")), \
                     mock.patch.object(gh, "edit_labels"), \
                     mock.patch.object(gh, "comment") as comment:
                 self.assertTrue(f._approve_by_label())
@@ -82,7 +86,7 @@ class LedgerTests(unittest.TestCase):
 
 class CallTests(unittest.TestCase):
     def ctx(self, d):
-        return SimpleNamespace(st=RunState("o", "r", 7), rd=Path(d), wt=Path(d))
+        return SimpleNamespace(st=RunState("o", "r", 7), rd=Path(d), wt=Path(d), writable=lambda: {})
 
     def call(self, f, ctx):
         with mock.patch.object(pipeline.prompts, "render", return_value="p"), \

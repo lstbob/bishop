@@ -93,9 +93,9 @@ class LargeFileTests(unittest.TestCase):
         wt = Path(d)
         (wt / "big.bin").write_bytes(b"0" * (6 * 1024 * 1024))
         project = SimpleNamespace(forbidden_added_patterns=[], max_diff_lines=0, max_file_mb=limit)
-        ctx = SimpleNamespace(writable=lambda: {"r": wt}, project=project)
+        ctx = SimpleNamespace(writable=lambda: {"r": wt}, project=project, st=None)
         with mock.patch.object(guards, "gitleaks_hits", return_value=[]):
-            return gate_stage.static_pass(SimpleNamespace(), ctx)
+            return gate_stage.static_pass(SimpleNamespace(_log=lambda st, msg: None), ctx)
 
     def test_large_file_found(self):
         with tempfile.TemporaryDirectory() as d:

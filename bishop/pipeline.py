@@ -9,21 +9,26 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from bishop import agent, followup, gh, gitops, graph, improve, ledger, notify, prompts, publish, shell, state, usage, values
+from bishop import agent, followup, gh, gitops, graph, guards, improve, ledger, notify, prompts, publish, shell, state, usage, values
+from bishop import env as envmod
 from bishop.config import Config, E2ECfg, Project, e2e_for
 from bishop.graph import Stop
-from bishop.state import RunState
+from bishop.state import PAUSED_PREFIX, STOPPED_BY_USER, RunState
 
 LABELS = gh.BISHOP_LABELS
-STOPPED_BY_USER = "stopped by the user"
 CLOSED_ON_GITHUB = "the issue was closed on GitHub"
 RESUMED_BY_USER = "resumed by a person"
-PAUSED_PREFIX = "paused: "
 APPROVE_LABEL = "bishop:approve"
 LOCAL_LABEL = "bishop:local"
 RETRY_LABEL = "bishop:retry"
 
 __all__ = ["Stop", "Ctx", "Factory", "LABELS"]
+
+
+def _add_notified(data: dict, ref: str) -> None:
+    refs = data.setdefault("notified_refs", [])
+    if ref not in refs:
+        refs.append(ref)
 
 
 def stopped_comment(st: RunState) -> str:
@@ -132,12 +137,14 @@ class Factory:
     def _log_plain(self, msg: str) -> None:
         self._log_fn(f"{datetime.now():%H:%M:%S} {msg}")
 
+    def gate_base_env(self) -> dict[str, str]:
+        return envmod.gate_env(self.cfg.agent.keep_env, self.cfg.workdir)
+
     def run_issue(
         self, owner: str, repo: str, number: int, fresh: bool = False,
         complexity: str | None = None, until: str | None = None, spec_only: bool = False,
         retry: bool = False,
     ) -> RunState:
-        from bishop import stages
         cfg = self.cfg
         project = cfg.project_for(owner, repo)
         rd = state.run_dir(cfg.workdir, owner, repo, number)
@@ -199,7 +206,7 @@ class Factory:
         return st
 
     def publish_state(self, st: RunState) -> None:
-        publish.publish(st, getattr(self.cfg, "publish_state", False), self.now(), self._log_plain)
+        publish.publish(st, self.cfg.publish_state, self.now(), self._log_plain)
 
     def claim(self, ctx: Ctx) -> None:
         st, board = ctx.st, ctx.project.board
@@ -215,11 +222,33 @@ class Factory:
             )
         st.claimed = True
 
+    def trusted_labelers(self, owner: str) -> set[str]:
+        return set(self.cfg.trusted_labelers or [owner])
+
+    def _label_trusted(self, ref: tuple[str, str, int], label: str) -> bool:
+        owner = self.cfg.project_for(ref[0], ref[1]).owner
+        try:
+            facts = gh.issue_trust_facts(*ref, label)
+        except Exception as exc:
+            self._log_plain(f"[{ref[1]}#{ref[2]}] trust check for {label} failed: {exc}")
+            return False
+        if facts.labeler in self.trusted_labelers(owner):
+            return True
+        try:
+            gh.edit_labels(*ref, [], [label])
+            gh.comment(
+                *ref,
+                f"**bishop ignored the label `{label}`:** {facts.labeler or 'nobody'} is not a trusted labeler.",
+            )
+        except Exception as exc:
+            self._log_plain(f"[{ref[1]}#{ref[2]}] label or comment failed: {exc}")
+        return False
+
     def check_trust(self, ctx: Ctx) -> None:
         st = ctx.st
         owner = ctx.project.owner
         authors = set(self.cfg.trusted_authors or [owner])
-        labelers = set(self.cfg.trusted_labelers or [owner])
+        labelers = self.trusted_labelers(owner)
         trigger = self.cfg.trigger_label
         facts = gh.issue_trust_facts(st.owner, st.repo, st.number, trigger)
         if facts.author not in authors:
@@ -379,11 +408,8 @@ class Factory:
                     f"**bishop paused:** {reason}.\n\nThe run keeps its progress. It resumes from the "
                     f"`{st.node}` step after an approval or after the usage window resets. To approve, add the label `bishop:approve` to this issue or run `bishop approve`.",
                 )
-                data = usage.read_pause(self.cfg.workdir)
                 ref = f"{st.owner}/{st.repo}#{st.number}"
-                if ref not in data.setdefault("notified_refs", []):
-                    data["notified_refs"].append(ref)
-                usage.write_pause(self.cfg.workdir, data)
+                usage.update_pause(self.cfg.workdir, lambda d: _add_notified(d, ref))
             except Exception as exc:
                 self._log(st, f"label or comment failed: {exc}")
         state.save(st, rd)
@@ -451,10 +477,13 @@ class Factory:
         self._check_stop(ctx)
         gate = self.usage_gate()
         if gate.status == "paused":
-            raise Stop("waiting", "paused: " + gate.reason)
+            raise Stop("waiting", PAUSED_PREFIX + gate.reason)
         if self.daily_budget_used():
             raise Stop("waiting", f"the daily budget of ${self.cfg.max_cost_usd_per_day:.2f} is used")
-        keep = bool(session) and getattr(self.cfg.agent, "reuse_session", False)
+        keep = bool(session) and self.cfg.agent.reuse_session
+        before = {}
+        if read_only:
+            before = {repo: set(guards.changed_paths(wt)) for repo, wt in ctx.writable().items() if wt is not None and wt.exists()}
         prior = (ctx.st.sessions.get(session) or {}) if keep else {}
         try:
             result = agent.call(
@@ -474,6 +503,13 @@ class Factory:
         except agent.AgentError:
             self._check_stop(ctx)
             raise
+        for repo, paths in before.items():
+            wt = ctx.writable()[repo]
+            new = sorted(set(guards.changed_paths(wt)) - paths)
+            if new:
+                guards.revert_paths(
+                    wt, new, lambda m: self._log(ctx.st, m), what=f"change by the read-only {role} agent",
+                )
         if result.usage:
             usage.save_snapshot(self.cfg.workdir, result.usage)
         self._check_stop(ctx)
@@ -663,7 +699,10 @@ class Factory:
                 except Exception as exc:
                     self._log_plain(f"[{repo}] list failed: {exc}")
                     continue
-                found += [(project.owner, repo, number) for number in numbers if self._runs_here(number, local)]
+                for number in numbers:
+                    ref = (project.owner, repo, number)
+                    if self._runs_here(number, local) and self._label_trusted(ref, APPROVE_LABEL):
+                        found.append(ref)
         if not found:
             return False
         until = usage.approve(self.cfg.workdir, self.now())
@@ -723,6 +762,8 @@ class Factory:
                 for number in numbers:
                     if not self._runs_here(number, local):
                         continue
+                    if not self._label_trusted((project.owner, repo, number), RETRY_LABEL):
+                        continue
                     ok, text = self.resume(project.owner, repo, number)
                     self._log_plain(f"retry by the label {RETRY_LABEL}: {text}")
                     try:
@@ -737,8 +778,7 @@ class Factory:
                         self._log_plain(f"[{repo}#{number}] retry label or comment failed: {exc}")
 
     def _mark_paused_items(self, gate: usage.Gate) -> None:
-        data = usage.read_pause(self.cfg.workdir)
-        notified = data.setdefault("notified_refs", [])
+        notified = set(usage.read_pause(self.cfg.workdir).get("notified_refs", []))
         for ref in self._tagged_refs():
             name = f"{ref[0]}/{ref[1]}#{ref[2]}"
             if name in notified:
@@ -753,14 +793,12 @@ class Factory:
                     f"window resets{self._reset_suffix(gate)}. Work that started keeps its progress and "
                     "resumes from where it stopped.",
                 )
-                notified.append(name)
-                usage.write_pause(self.cfg.workdir, data)
+                usage.update_pause(self.cfg.workdir, lambda d, n=name: _add_notified(d, n))
             except Exception as exc:
                 self._log_plain(f"[{ref[1]}#{ref[2]}] pause label or comment failed: {exc}")
 
     def _mark_resumed_items(self, gate: usage.Gate) -> None:
-        data = usage.read_pause(self.cfg.workdir)
-        for name in list(data.get("notified_refs", [])):
+        for name in list(usage.read_pause(self.cfg.workdir).get("notified_refs", [])):
             try:
                 owner_repo, number = name.rsplit("#", 1)
                 owner, repo = owner_repo.split("/", 1)
@@ -768,8 +806,7 @@ class Factory:
                 gh.comment(owner, repo, int(number), f"**bishop resumed:** {gate.reason}.")
             except Exception as exc:
                 self._log_plain(f"[{name}] resume label or comment failed: {exc}")
-        data["notified_refs"] = []
-        usage.write_pause(self.cfg.workdir, data)
+        usage.update_pause(self.cfg.workdir, lambda d: d.__setitem__("notified_refs", []))
 
     def _close_finished_runs(self) -> None:
         for st in state.list_all(self.cfg.workdir):

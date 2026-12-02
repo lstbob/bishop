@@ -12,10 +12,12 @@ from bishop.state import RunState
 
 
 def make_factory(workdir, executor):
+    project = SimpleNamespace(owner="o", repos=["r"])
     cfg = SimpleNamespace(
         workdir=Path(workdir), max_parallel=2, trigger_label="bishop", executor=executor,
-        max_cost_usd_per_day=150.0, max_consecutive_failures=3,
-        limits=Limits(), notify=Notify(), improve=Improve(), projects=[SimpleNamespace(owner="o", repos=["r"])],
+        max_cost_usd_per_day=150.0, max_consecutive_failures=3, trusted_labelers=[],
+        limits=Limits(), notify=Notify(), improve=Improve(), projects=[project],
+        project_for=lambda owner, repo: project,
     )
     cfg.agent = SimpleNamespace(claude_bin="claude")
     return Factory(cfg, log=lambda msg: None)
@@ -37,20 +39,22 @@ def labeled(data):
 
 
 class RetryLabelTests(unittest.TestCase):
-    def run_retry(self, d, executor, data):
+    def run_retry(self, d, executor, data, labeler="o"):
         f = make_factory(d, executor)
         with mock.patch.object(gh, "list_labeled", side_effect=labeled(data)), \
+                mock.patch.object(gh, "issue_trust_facts", return_value=gh.TrustFacts("o", set(), labeler)), \
                 mock.patch.object(gh, "edit_labels") as edit, mock.patch.object(gh, "comment") as comment:
             f._retry_by_label()
         return edit, comment
 
-    def run_approve(self, d, executor, data):
+    def run_approve(self, d, executor, data, labeler="o"):
         usage.pause(Path(d), datetime.now().astimezone())
         f = make_factory(d, executor)
         with mock.patch.object(gh, "list_labeled", side_effect=labeled(data)), \
-                mock.patch.object(gh, "edit_labels") as edit, mock.patch.object(gh, "comment"):
+                mock.patch.object(gh, "issue_trust_facts", return_value=gh.TrustFacts("o", set(), labeler)), \
+                mock.patch.object(gh, "edit_labels") as edit, mock.patch.object(gh, "comment") as comment:
             result = f._approve_by_label()
-        return result, edit
+        return result, edit, comment
 
     def test_retry_label_resumes_failed_run(self):
         with tempfile.TemporaryDirectory() as d:
@@ -87,15 +91,42 @@ class RetryLabelTests(unittest.TestCase):
 
     def test_cloud_approve_ignores_local_issue(self):
         with tempfile.TemporaryDirectory() as d:
-            result, edit = self.run_approve(d, "cloud", {7: ["bishop:approve", "bishop:local"]})
+            result, edit, _ = self.run_approve(d, "cloud", {7: ["bishop:approve", "bishop:local"]})
             self.assertFalse(result)
             edit.assert_not_called()
 
     def test_cloud_approve_takes_own_issue(self):
         with tempfile.TemporaryDirectory() as d:
-            result, edit = self.run_approve(d, "cloud", {9: ["bishop:approve"]})
+            result, edit, _ = self.run_approve(d, "cloud", {9: ["bishop:approve"]})
             self.assertTrue(result)
             edit.assert_called_once_with("o", "r", 9, [], ["bishop:approve"])
+
+    def test_retry_by_an_untrusted_labeler_is_ignored(self):
+        with tempfile.TemporaryDirectory() as d:
+            rd = make_run(d, 7, ["triaged", "failed"])
+            edit, comment = self.run_retry(d, "any", {7: ["bishop:retry"]}, labeler="mallory")
+            self.assertEqual(state.load(rd).stage, "failed")
+            edit.assert_called_once_with("o", "r", 7, [], ["bishop:retry"])
+            self.assertIn("mallory is not a trusted labeler", comment.call_args.args[3])
+
+    def test_approve_by_an_untrusted_labeler_is_ignored(self):
+        with tempfile.TemporaryDirectory() as d:
+            result, edit, comment = self.run_approve(d, "any", {9: ["bishop:approve"]}, labeler="mallory")
+            self.assertFalse(result)
+            edit.assert_called_once_with("o", "r", 9, [], ["bishop:approve"])
+            self.assertIn("not a trusted labeler", comment.call_args.args[3])
+            self.assertEqual(usage.read_pause(Path(d)).get("manual"), True)
+
+    def test_retry_with_a_failed_trust_lookup_is_ignored(self):
+        with tempfile.TemporaryDirectory() as d:
+            rd = make_run(d, 7, ["triaged", "failed"])
+            f = make_factory(d, "any")
+            with mock.patch.object(gh, "list_labeled", side_effect=labeled({7: ["bishop:retry"]})), \
+                    mock.patch.object(gh, "issue_trust_facts", side_effect=RuntimeError("boom")), \
+                    mock.patch.object(gh, "edit_labels") as edit:
+                f._retry_by_label()
+            self.assertEqual(state.load(rd).stage, "failed")
+            edit.assert_not_called()
 
 
 if __name__ == "__main__":

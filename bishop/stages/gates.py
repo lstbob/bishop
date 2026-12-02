@@ -32,7 +32,7 @@ def autoformat(f, ctx, all_gates: list) -> None:
         if gate.kind != "format":
             continue
         env = gates.gate_env(gate, ctx.project, ctx.rd, st.repo, st.number, ctx.wt, ctx.e2e_wt)
-        for entry in gates.run_commands(gate, gate.run, _gate_wt(ctx, gate), env):
+        for entry in gates.run_commands(gate, gate.run, _gate_wt(ctx, gate), env, base=f.gate_base_env()):
             if entry["code"] != 0:
                 f._log(st, f"format gate {gate.name} failed (ignored)")
 
@@ -59,6 +59,8 @@ def _large_files(ctx, wt: Path) -> list[str]:
 def static_pass(f, ctx) -> dict | None:
     """Return a failed pseudo-gate entry for marker hits; stop the run for secrets and size."""
     markers: list[str] = []
+    if not guards.gitleaks_available():
+        f._log(ctx.st, "gitleaks is not installed; only the built-in secret patterns ran")
     for wt in ctx.writable().values():
         if not guards.changed_paths(wt):
             continue
@@ -109,13 +111,15 @@ def _start_stack(f, ctx, gate) -> tuple[dict[str, str], dict | None]:
         retried = 0
         while True:
             start = time.time()
-            code, out = shell.run_shell(cmd, _gate_wt(ctx, gate), e2e.timeout_sec, env=_env(ctx, gate, extra))
+            code, out = shell.run_shell(
+                cmd, _gate_wt(ctx, gate), e2e.timeout_sec, env=_env(ctx, gate, extra), base=f.gate_base_env(),
+            )
             extra.update(gates.parse_env_lines(out))
             if code == 0 or retried >= f.cfg.limits.e2e_up_retries:
                 break
             retried += 1
             f._log(ctx.st, f"gate e2e-up: start failed, try {retried + 1}")
-            _stop_stack(ctx, gate, extra)
+            _stop_stack(f, ctx, gate, extra)
         if code != 0:
             return extra, {
                 "gate": "e2e-up", "cmd": cmd, "code": code, "tail": shell.tail(out, 150),
@@ -124,17 +128,21 @@ def _start_stack(f, ctx, gate) -> tuple[dict[str, str], dict | None]:
     return extra, None
 
 
-def _service_logs(ctx, gate, extra: dict[str, str]) -> str:
+def _service_logs(f, ctx, gate, extra: dict[str, str]) -> str:
     parts = []
     for cmd in ctx.e2e.logs:
-        _, out = shell.run_shell(cmd, _gate_wt(ctx, gate), 300, env=_env(ctx, gate, extra))
+        _, out = shell.run_shell(
+            cmd, _gate_wt(ctx, gate), 300, env=_env(ctx, gate, extra), base=f.gate_base_env(),
+        )
         parts.append(gates.log_excerpt(out))
     return "\n".join(p for p in parts if p)
 
 
-def _stop_stack(ctx, gate, extra: dict[str, str]) -> None:
+def _stop_stack(f, ctx, gate, extra: dict[str, str]) -> None:
     for cmd in ctx.e2e.down:
-        shell.run_shell(cmd, _gate_wt(ctx, gate), ctx.e2e.timeout_sec, env=_env(ctx, gate, extra))
+        shell.run_shell(
+            cmd, _gate_wt(ctx, gate), ctx.e2e.timeout_sec, env=_env(ctx, gate, extra), base=f.gate_base_env(),
+        )
 
 
 def gate_pass(f, ctx) -> tuple[list[dict], dict | None]:
@@ -178,13 +186,15 @@ def gate_pass(f, ctx) -> tuple[list[dict], dict | None]:
             else:
                 _ensure_needs(f, ctx, gate)
                 env = _env(ctx, gate, {})
-            ran = gates.run_commands(gate, gate.run, _gate_wt(ctx, gate), env, lambda m: f._log(st, m))
+            ran = gates.run_commands(
+                gate, gate.run, _gate_wt(ctx, gate), env, lambda m: f._log(st, m), base=f.gate_base_env(),
+            )
             entries.extend(ran)
             if ran[-1]["code"] != 0:
                 if gate.cwd == "e2e":
-                    ran[-1]["service_logs"] = _service_logs(ctx, gate, stack_env or {})
+                    ran[-1]["service_logs"] = _service_logs(f, ctx, gate, stack_env or {})
                 return entries, ran[-1]
         return entries, None
     finally:
         if stack_env is not None:
-            _stop_stack(ctx, stack_gate, stack_env)
+            _stop_stack(f, ctx, stack_gate, stack_env)

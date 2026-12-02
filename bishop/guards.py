@@ -9,18 +9,8 @@ from pathlib import Path
 from bishop import gitops, shell
 from bishop.config import Project
 from bishop.globs import any_match, glob_match
+from bishop.redact import LOOSE_PATTERNS, SECRET_PATTERNS, STRICT_PATTERNS
 
-SECRET_PATTERNS = [
-    re.compile(p) for p in (
-        r"AKIA[0-9A-Z]{16}",
-        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
-        r"ghp_[A-Za-z0-9]{36}",
-        r"gho_[A-Za-z0-9]{36}",
-        r"xox[baprs]-[A-Za-z0-9-]{10,}",
-        r"sk-[A-Za-z0-9]{32,}",
-        r"(?i)(password|secret|api[_-]?key|token)\s*[:=]\s*[\"'][^\"'\s]{8,}[\"']",
-    )
-]
 SECRET_SKIP = ["**/*.example*", "**/*Tests*", "**/*.feature"]
 COMPILE_ERROR = re.compile(r"(?i)error CS\d+|error TS\d+|SyntaxError|ImportError|cannot find symbol")
 
@@ -31,9 +21,13 @@ def _git(wt: Path, *args: str, check: bool = True) -> str:
 
 def changed_paths(wt: Path) -> list[str]:
     paths = []
-    for line in _git(wt, "status", "--porcelain", "-uall").splitlines():
-        entry = line[3:]
-        paths.append(entry.split(" -> ")[-1].strip('"'))
+    items = iter(_git(wt, "status", "--porcelain", "-uall", "-z").split("\0"))
+    for item in items:
+        if not item:
+            continue
+        paths.append(item[3:])
+        if "R" in item[:2] or "C" in item[:2]:
+            next(items, None)
     return paths
 
 
@@ -45,7 +39,7 @@ def non_test_changes(changed: list[str], test_globs: list[str], allowed_dirs: li
     ]
 
 
-def revert_paths(wt: Path, paths: list[str], log=None) -> None:
+def revert_paths(wt: Path, paths: list[str], log=None, what: str = "non-test change") -> None:
     for path in paths:
         tracked = shell.run(
             ["git", "-C", str(wt), "ls-files", "--error-unmatch", "--", path], check=False
@@ -55,7 +49,7 @@ def revert_paths(wt: Path, paths: list[str], log=None) -> None:
         else:
             (wt / path).unlink(missing_ok=True)
         if log:
-            log(f"reverted non-test change: {path}")
+            log(f"reverted {what}: {path}")
 
 
 def tampered(wt: Path, sha: str, test_files: list[str]) -> list[str]:
@@ -95,9 +89,9 @@ def red_detail(output: str) -> str:
 def static_checks(diff: str, project: Project) -> list[str]:
     hits = [f"marker: {h}" for h in gitops.forbidden_hits(diff, project.forbidden_added_patterns)]
     for path, line in gitops.added_lines(diff):
-        if any(glob_match(path, g) for g in SECRET_SKIP):
-            continue
-        if any(p.search(line) for p in SECRET_PATTERNS):
+        if any(p.search(line) for p in STRICT_PATTERNS):
+            hits.append(f"secret: {path}")
+        elif not any(glob_match(path, g) for g in SECRET_SKIP) and any(p.search(line) for p in LOOSE_PATTERNS):
             hits.append(f"secret: {path}")
     changed = sum(
         1 for ln in diff.splitlines()
@@ -109,8 +103,12 @@ def static_checks(diff: str, project: Project) -> list[str]:
     return sorted(set(hits), key=hits.index)
 
 
+def gitleaks_available() -> bool:
+    return bool(shutil.which("gitleaks"))
+
+
 def gitleaks_hits(wt: Path) -> list[str]:
-    if not shutil.which("gitleaks"):
+    if not gitleaks_available():
         return []
     proc = shell.run(["gitleaks", "protect", "--staged", "--no-banner"], cwd=wt, check=False)
     return ["secret: gitleaks reported a finding"] if proc.returncode != 0 else []

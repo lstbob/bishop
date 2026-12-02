@@ -217,5 +217,27 @@ class ProbeTests(unittest.TestCase):
             self.assertIsNone(usage.probe("claude", Path(d)))
 
 
+class UpdatePauseTests(unittest.TestCase):
+    def test_update_keeps_a_flag_that_another_writer_set(self):
+        with tempfile.TemporaryDirectory() as d:
+            w = Path(d)
+            usage.update_pause(w, lambda data: data.update({"status": "ok"}))
+            usage.update_pause(w, lambda data: data.update({"manual": True}))
+            data = usage.update_pause(w, lambda data: data.setdefault("notified_refs", []).append("o/r#1"))
+            self.assertEqual(data["manual"], True)
+            self.assertEqual(data["status"], "ok")
+            self.assertEqual(usage.read_pause(w)["notified_refs"], ["o/r#1"])
+            self.assertTrue((w / "pause.lock").exists())
+
+    def test_evaluate_and_approve_do_not_deadlock_and_keep_refs(self):
+        with tempfile.TemporaryDirectory() as d:
+            w = Path(d)
+            usage.update_pause(w, lambda data: data.update({"notified_refs": ["o/r#1"]}))
+            usage.evaluate(w, None, 0.95, 0.8, NOW)
+            usage.pause(w, NOW)
+            usage.approve(w, NOW)
+            self.assertEqual(usage.read_pause(w)["notified_refs"], ["o/r#1"])
+
+
 if __name__ == "__main__":
     unittest.main()

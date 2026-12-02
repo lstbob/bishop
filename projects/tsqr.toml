@@ -16,6 +16,7 @@ review_paths = [
   "**/Security/**", "**/Auth/**", "**/Authentication/**", "**/Authorization/**",
   "infra/**", "e2e/seed/**", "**/appsettings*.json",
 ]
+no_checks_repos = ["tsqr-common", "tsqr-domain", "tsqr-sdlc", "tsqr-e2e"]
 forbidden_added_patterns = ["TODO", "FIXME"]
 
 [[project.gate]]

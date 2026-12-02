@@ -38,6 +38,7 @@ def run(f, ctx) -> str:
                         timeout_sec=cfg.limits.ci_timeout_sec,
                         poll_sec=cfg.limits.ci_poll_sec,
                         grace_sec=cfg.limits.ci_appear_grace_sec,
+                        allow_no_checks=repo in project.no_checks_repos,
                     )
                     if version:
                         released[repo] = version

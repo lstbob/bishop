@@ -116,6 +116,8 @@ Review round 2 and later runs on `[models] rereview` (default `sonnet`) and read
 
 The table `[agent.efforts]` sets the effort for each role. The defaults are `high` for spec, review and security, `medium` for tests, implement and fix, and `low` for rate. All other roles use `[agent] effort`.
 
+`keep_env` in `[agent]` lists names of environment variables that bishop passes to agents and gate commands, although it removes them by default. bishop removes the GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`) and the Actions runner tokens from agents and gates. It also removes the Claude token from gates. It points `GH_CONFIG_DIR` to an empty folder in the work directory. Add `GH_CONFIG_DIR` to `keep_env` to keep your own value.
+
 ## Install
 
 1. Install `gh`, `git`, Python 3.11 or later, and Claude Code (`claude`).
@@ -208,11 +210,13 @@ The tsqr project keeps a log of the issues that stopped its runs in `tsqr-sdlc/b
 
 `branching` in the project table is `gitflow` (default) or `trunk`. In the git flow, a feature branch and a bugfix branch start from `develop`. A hotfix branch starts from `main`. A `[Hotfix]` PR tells the reviewer to merge `main` back into `develop`. If `develop` does not exist, bishop uses `main` and logs a warning. In `trunk`, every branch starts from `main`. A separate e2e repo gets the branch `<kind>/<issue repo>-<number>-<slug>`. A PR belongs to bishop when its body has the text `shipped by bishop`.
 
-bishop releases only when the checks pass. It opens the release PR into the main branch, waits for its checks (`ci_timeout_sec`), and merges it only when they pass or when the repo has no checks. If the checks fail, the release PR stays open and the run stops with `release failed`.
+bishop releases only when the checks pass. It opens the release PR into the main branch, waits for its checks (`ci_timeout_sec`), and merges it only when they pass. A PR without checks stops the run, unless the repo is in `no_checks_repos`. If the checks fail, the release PR stays open and the run stops with `release failed`.
 
 `review_paths` in the project table lists glob patterns for files that need a review by a person. If a PR changes such a file, bishop does not merge it, even with `auto_merge = true`. It labels the PR `bishop:ready`, and a person merges it.
 
 `max_file_mb` (default 5) in the project table stops large files: a staged file above the limit is a static check finding that the agent fixes.
+
+`no_checks_repos` in the project table lists the repos that have no CI. By default, bishop stops a run as `needs_human` when no check appears for a PR after `ci_appear_grace_sec`. For a listed repo, bishop accepts a PR without checks and merges the release PR without checks.
 
 ```toml
 review_paths = [".github/**", "**/package.json", "**/Security/**"]
@@ -377,6 +381,8 @@ bishop runs an issue only when these 3 conditions are true:
 3. The person who added the trigger label last is in `trusted_labelers`.
 
 If a condition is false, the run stops as `needs_human` and bishop comments the reason. Both settings are lists of GitHub logins in `[factory]`. An empty list means the project owner only.
+
+The same lists protect two labels and one comment. bishop acts on the labels `bishop:retry` and `bishop:approve` only when the person who added the label is in `trusted_labelers`. If that person is not trusted, bishop removes the label and comments why. bishop reads a `/bishop revise` comment only from a person in `trusted_authors` or `trusted_labelers`.
 
 ## Labels
 
