@@ -42,7 +42,6 @@ jobs:
             !~/.bishop/**/bin
             !~/.bishop/**/obj
             !~/.bishop/**/node_modules
-            !~/.bishop/**/logs
           key: bishop-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: bishop-state-
       - name: Set up git
@@ -63,6 +62,9 @@ jobs:
           args=(watch --interval 120 --for 240)
           if [ "$RESET_CIRCUIT" = "true" ]; then args+=(--reset-circuit); fi
           python -m bishop --config cloud/config.toml "${args[@]}"
+      - name: Remove the agent logs
+        if: always()
+        run: find ~/.bishop -type d -name logs -prune -exec rm -rf {} + 2>/dev/null || true
       - name: Save the bishop work folder
         if: always()
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -72,7 +74,6 @@ jobs:
             !~/.bishop/**/bin
             !~/.bishop/**/obj
             !~/.bishop/**/node_modules
-            !~/.bishop/**/logs
           key: bishop-state-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Start the next run
         if: success()
