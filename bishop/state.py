@@ -13,6 +13,8 @@ STAGES = [
 ]
 STAGE_MIGRATION = {"planned": "specified"}
 TERMINAL = {"done", "needs_human", "failed", "skipped", "closed"}
+STOPPED_BY_USER = "stopped by the user"
+PAUSED_PREFIX = "paused: "
 
 
 @dataclass
@@ -138,8 +140,34 @@ def resume_time(st: RunState) -> datetime | None:
     return when if when.tzinfo else when.astimezone()
 
 
+def _boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return ""
+
+
+def _start_ticks(pid: int) -> str:
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text()
+        return text.rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return ""
+
+
+def _lock_held(text: str) -> bool:
+    tokens = text.split()
+    try:
+        pid = int(tokens[0]) if tokens else 0
+        os.kill(pid, 0)
+    except (ValueError, ProcessLookupError, PermissionError):
+        return False
+    if len(tokens) == 1:
+        return True
+    return len(tokens) == 3 and tokens[1] == _boot_id() and tokens[2] == _start_ticks(pid)
+
+
 def acquire_lock(rd: Path) -> bool:
-    import os
     rd.mkdir(parents=True, exist_ok=True)
     lock = rd / "run.lock"
     for _ in range(2):
@@ -147,23 +175,23 @@ def acquire_lock(rd: Path) -> bool:
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
             try:
-                pid = int(lock.read_text().strip() or "0")
-                os.kill(pid, 0)
-                return False
-            except (ValueError, ProcessLookupError, PermissionError, FileNotFoundError):
-                lock.unlink(missing_ok=True)
+                if _lock_held(lock.read_text()):
+                    return False
+            except FileNotFoundError:
                 continue
+            lock.unlink(missing_ok=True)
+            continue
         with os.fdopen(fd, "w") as fh:
-            fh.write(str(os.getpid()))
+            fh.write(f"{os.getpid()} {_boot_id()} {_start_ticks(os.getpid())}")
         return True
     return False
 
 
 def release_lock(rd: Path) -> None:
-    import os
     lock = rd / "run.lock"
     try:
-        if lock.read_text().strip() == str(os.getpid()):
+        tokens = lock.read_text().split()
+        if tokens and tokens[0] == str(os.getpid()):
             lock.unlink()
     except FileNotFoundError:
         pass

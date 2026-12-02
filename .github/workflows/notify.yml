@@ -20,7 +20,10 @@ jobs:
           ASSIGNEE: ${{ inputs.assignee }}
           LABELS: ${{ inputs.labels }}
         run: |
-          for l in ${LABELS//,/ }; do gh label create "$l" -R "$GITHUB_REPOSITORY" --color d93f0b --force >/dev/null; done
+          IFS=',' read -ra names <<< "$LABELS"
+          for l in "${names[@]}"; do
+            if [ -n "$l" ]; then gh label create "$l" -R "$GITHUB_REPOSITORY" --color d93f0b --force >/dev/null; fi
+          done
           args=(--title "$TITLE" --label "$LABELS")
           [ -n "$ASSIGNEE" ] && args+=(--assignee "$ASSIGNEE")
           printf '%s\n' "$BODY" | gh issue create -R "$GITHUB_REPOSITORY" "${args[@]}" --body-file -

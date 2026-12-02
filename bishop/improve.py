@@ -9,13 +9,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from bishop import agent, gates, gh, gitops, guards, ledger, notify, prompts, shell, usage
+from bishop import agent, gates, gh, gitops, guards, ledger, notify, prompts, shell, state, usage
+from bishop import env as envmod
 
 FAILURES = "failures.jsonl"
 IMPROVEMENTS = "improvements.json"
 FOOTER = "🤖 Generated with [Claude Code](https://claude.com/claude-code) · bishop improve"
-SKIP_NOTES = ("stopped by the user",)
-PAUSED_PREFIX = "paused: "
+SKIP_NOTES = (state.STOPPED_BY_USER,)
 _lock = threading.Lock()
 
 DIAGNOSE_SCHEMA = {
@@ -58,7 +58,7 @@ def signature(node: str, reason: str, detail: str, workdir: str) -> str:
 def record_stop(
     workdir: Path, st, stage: str, reason: str, run_folder: Path, now: datetime, detail: str = "",
 ) -> bool:
-    if stage not in ("needs_human", "failed") or reason in SKIP_NOTES or reason.startswith(PAUSED_PREFIX):
+    if stage not in ("needs_human", "failed") or reason in SKIP_NOTES or reason.startswith(state.PAUSED_PREFIX):
         return False
     detail = detail or st.detail
     if not detail:
@@ -353,7 +353,9 @@ def run_one(factory, group: Group, now: datetime | None = None) -> dict | None:
 
     def run_verify() -> tuple[bool, str]:
         for cmd in cmds:
-            code, out = shell.run_shell(cmd, wt, cfg.limits.verify_timeout_sec)
+            code, out = shell.run_shell(
+                cmd, wt, cfg.limits.verify_timeout_sec, base=envmod.gate_env(cfg.agent.keep_env, cfg.workdir),
+            )
             if code != 0:
                 return False, f"`{cmd}` failed:\n\n```\n{shell.tail(out, 60)}\n```"
         return True, ""

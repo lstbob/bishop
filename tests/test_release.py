@@ -96,14 +96,14 @@ class WaitForChecksTests(unittest.TestCase):
 
 
 class ReleaseChecksTests(unittest.TestCase):
-    def run_release(self, result):
+    def run_release(self, result, **kw):
         calls = []
         with mock.patch("bishop.release.shell.run", fake_run("3\n", "v0.1.0\n", 0, calls)), \
                 mock.patch("bishop.release.gh.create_pr", return_value=7), \
                 mock.patch("bishop.release.wait_for_checks", return_value=result), \
                 mock.patch("bishop.release.gh.pr_merge") as merge:
             try:
-                release.release("o", "r", Path("/m"), "develop", "main")
+                release.release("o", "r", Path("/m"), "develop", "main", **kw)
             finally:
                 self.merge = merge
 
@@ -117,6 +117,16 @@ class ReleaseChecksTests(unittest.TestCase):
             self.run_release("timeout")
         self.merge.assert_not_called()
 
+    def test_no_checks_block_merge_by_default(self):
+        with self.assertRaises(release.ReleaseBlocked) as caught:
+            self.run_release("none")
+        self.assertIn("has no checks", str(caught.exception))
+        self.merge.assert_not_called()
+
+    def test_no_checks_merge_when_allowed(self):
+        self.run_release("none", allow_no_checks=True)
+        self.merge.assert_called_once_with("o", "r", 7, delete_branch=True)
+
     def test_passing_checks_merge(self):
         self.run_release("pass")
         self.merge.assert_called_once_with("o", "r", 7, delete_branch=True)
@@ -128,7 +138,8 @@ class FinishTests(unittest.TestCase):
         st.prs = {"r": 5}
         st.models = {k: "m" for k in ("plan", "tests", "implement", "review", "fix")}
         project = SimpleNamespace(
-            branching="gitflow", develop_branch="develop", default_branch="main", review_paths=[]
+            branching="gitflow", develop_branch="develop", default_branch="main", review_paths=[],
+            no_checks_repos=[],
         )
         ctx = SimpleNamespace(st=st, project=project, rd=Path(tmp))
         cfg = SimpleNamespace(

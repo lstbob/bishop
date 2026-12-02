@@ -48,7 +48,7 @@ def run(f, ctx) -> str:
         return "ok"
     env = gates.gate_env(gate, ctx.project, ctx.rd, st.repo, st.number, ctx.wt, ctx.e2e_wt)
     start = time.time()
-    entries = gates.run_commands(gate, gate.run, ctx.wt, env, lambda m: f._log(st, m))
+    entries = gates.run_commands(gate, gate.run, ctx.wt, env, lambda m: f._log(st, m), base=f.gate_base_env())
     last = entries[-1]
     seconds = round(time.time() - start, 1)
     failed = last["code"] != 0

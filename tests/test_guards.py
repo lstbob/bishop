@@ -1,6 +1,9 @@
 import hashlib
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from bishop import gates, guards, prbody, review
 from bishop.config import Gate, Project
@@ -27,7 +30,23 @@ class GuardTest(unittest.TestCase):
     def test_secrets_skip_test_files(self):
         project = Project("p", "o", ["r"])
         hits = guards.static_checks(DIFF_SECRET, project)
-        self.assertEqual(hits, ["secret: src/a.py"])
+        self.assertEqual(hits, ["secret: src/a.py", "secret: tests/FooTests.cs"])
+
+    def test_strict_token_is_reported_in_a_test_file(self):
+        diff = "+++ b/tests/FooTests.cs\n+var t = \"ghp_" + "a" * 36 + "\";\n"
+        self.assertEqual(guards.static_checks(diff, Project("p", "o", ["r"])), ["secret: tests/FooTests.cs"])
+
+    def test_loose_pattern_is_skipped_in_a_test_file(self):
+        diff = "+++ b/tests/FooTests.cs\n+password = \"hunter2hunter2\"\n"
+        self.assertEqual(guards.static_checks(diff, Project("p", "o", ["r"])), [])
+        diff = "+++ b/src/a.py\n+password = \"hunter2hunter2\"\n"
+        self.assertEqual(guards.static_checks(diff, Project("p", "o", ["r"])), ["secret: src/a.py"])
+
+    def test_gitleaks_available_follows_which(self):
+        with mock.patch.object(guards.shutil, "which", return_value=None):
+            self.assertFalse(guards.gitleaks_available())
+        with mock.patch.object(guards.shutil, "which", return_value="/bin/gitleaks"):
+            self.assertTrue(guards.gitleaks_available())
 
     def test_size_and_markers(self):
         project = Project("p", "o", ["r"], max_diff_lines=3)
@@ -43,6 +62,40 @@ class GuardTest(unittest.TestCase):
     def test_red_detail(self):
         self.assertIn("compile error", guards.red_detail("x error CS0103: nope"))
         self.assertIn("assertion", guards.red_detail("Assert.Equal failed"))
+
+
+def _git(cwd, *args):
+    return subprocess.run(
+        ["git", "-C", str(cwd), "-c", "user.email=t@t", "-c", "user.name=t", *args],
+        check=True, capture_output=True, text=True,
+    ).stdout
+
+
+class ChangedPathsTest(unittest.TestCase):
+    def repo(self, tmp):
+        subprocess.run(["git", "init", "-b", "main", tmp], check=True, capture_output=True)
+        wt = Path(tmp)
+        (wt / "base.txt").write_text("x\n")
+        _git(wt, "add", "-A")
+        _git(wt, "commit", "-m", "init")
+        return wt
+
+    def test_names_with_a_space_or_a_non_ascii_letter_are_exact(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wt = self.repo(tmp)
+            (wt / "a b.txt").write_text("1\n")
+            (wt / "\u00e4.txt").write_text("2\n")
+            self.assertEqual(sorted(guards.changed_paths(wt)), sorted(["a b.txt", "\u00e4.txt"]))
+
+    def test_a_staged_rename_returns_only_the_new_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wt = self.repo(tmp)
+            _git(wt, "mv", "base.txt", "moved.txt")
+            self.assertEqual(guards.changed_paths(wt), ["moved.txt"])
+
+    def test_a_clean_tree_has_no_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(guards.changed_paths(self.repo(tmp)), [])
 
 
 class SignatureTest(unittest.TestCase):

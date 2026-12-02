@@ -1,12 +1,15 @@
 """Claude usage snapshots and the pause gate."""
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import subprocess
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Callable, Iterator
 
 from bishop.shell import tail
 
@@ -152,7 +155,33 @@ def write_pause(workdir: Path, data: dict) -> None:
     _write_json(workdir / "pause.json", data)
 
 
+@contextmanager
+def _locked(workdir: Path) -> Iterator[None]:
+    workdir.mkdir(parents=True, exist_ok=True)
+    with (workdir / "pause.lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def update_pause(workdir: Path, change: Callable[[dict], None]) -> dict:
+    with _locked(workdir):
+        data = read_pause(workdir)
+        change(data)
+        write_pause(workdir, data)
+        return data
+
+
 def evaluate(
+    workdir: Path, snap: Snapshot | None, pause_at: float, warn_at: float, now: datetime,
+) -> Gate:
+    with _locked(workdir):
+        return _evaluate(workdir, snap, pause_at, warn_at, now)
+
+
+def _evaluate(
     workdir: Path, snap: Snapshot | None, pause_at: float, warn_at: float, now: datetime,
 ) -> Gate:
     data = read_pause(workdir)
@@ -192,6 +221,11 @@ def evaluate(
 
 
 def approve(workdir: Path, now: datetime) -> datetime | None:
+    with _locked(workdir):
+        return _approve(workdir, now)
+
+
+def _approve(workdir: Path, now: datetime) -> datetime | None:
     data = read_pause(workdir)
     if data.get("manual"):
         data.pop("approved_until", None)
@@ -212,8 +246,9 @@ def approve(workdir: Path, now: datetime) -> datetime | None:
 
 
 def pause(workdir: Path, now: datetime) -> None:
-    data = read_pause(workdir)
-    data.update({
-        "manual": True, "status": "paused", "reason": "paused by the user", "since": _now_iso(now),
-    })
-    write_pause(workdir, data)
+    def change(data: dict) -> None:
+        data.update({
+            "manual": True, "status": "paused", "reason": "paused by the user", "since": _now_iso(now),
+        })
+
+    update_pause(workdir, change)
