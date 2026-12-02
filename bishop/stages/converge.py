@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 
 from bishop import shell, agent, gates, gitops, guards, review, state
 from bishop.graph import Stop

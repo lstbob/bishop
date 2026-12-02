@@ -11,7 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from bishop import detect, gh, gitops, graph, improve, initcmd, ledger, pipeline, proposals, speclint, state, stages, usage
+from bishop import detect, gh, gitops, improve, initcmd, ledger, pipeline, proposals, speclint, state, stages, usage
 from bishop.config import Config, load_config
 from bishop.shell import CommandError, run
 

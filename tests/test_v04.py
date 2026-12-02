@@ -52,7 +52,10 @@ def factory(workdir, **over):
         notify=over.get("notify", Notify()), projects=[SimpleNamespace(owner="o", repos=["r"])],
         fix_severities=["blocker", "major", "minor"],
     )
-    cfg.agent = SimpleNamespace(claude_bin="claude")
+    cfg.agent = SimpleNamespace(claude_bin="claude", keep_env=[], reuse_session=False)
+    cfg.publish_state = False
+    cfg.trusted_labelers = []
+    cfg.project_for = lambda owner, repo: cfg.projects[0]
     usage.save_snapshot(cfg.workdir, usage.Snapshot(datetime.now().astimezone().isoformat(), []))
     f = Factory(cfg, log=lambda m: None)
     f.now = lambda: NOW
@@ -63,7 +66,7 @@ class UsageLimitFlowTests(unittest.TestCase):
     def test_call_stops_waiting_with_resume(self):
         with tempfile.TemporaryDirectory() as d:
             f = factory(d)
-            ctx = SimpleNamespace(st=RunState("o", "r", 7), rd=Path(d), wt=Path(d))
+            ctx = SimpleNamespace(st=RunState("o", "r", 7), rd=Path(d), wt=Path(d), writable=lambda: {})
             limit = agent.UsageLimit(NOW + timedelta(hours=1), "m", "5-hour")
             with mock.patch.object(pipeline.prompts, "render", return_value="p"), \
                     mock.patch.object(f, "values", return_value={}), \
@@ -384,6 +387,25 @@ class NotifyTests(unittest.TestCase):
             self.assertEqual(len(next(a for a in args if a.startswith("body="))), 5 + 60000)
             self.assertIn("assignee=lstbob", args)
             self.assertIn("labels=bishop-alert,failed", args)
+
+    def test_failed_send_is_not_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self.cfg(d)
+            bad = SimpleNamespace(returncode=1, stdout="", stderr="nope")
+            good = SimpleNamespace(returncode=0, stdout="", stderr="")
+            with mock.patch.object(notify.shell, "run", side_effect=[bad, good]) as run:
+                self.assertFalse(notify.send(cfg, "failed", "T", "B", now=NOW))
+                self.assertTrue(notify.send(cfg, "failed", "T", "B", now=NOW))
+            self.assertEqual(run.call_count, 2)
+
+    def test_body_is_redacted(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = self.cfg(d)
+            good = SimpleNamespace(returncode=0, stdout="", stderr="")
+            with mock.patch.object(notify.shell, "run", return_value=good) as run:
+                notify.send(cfg, "failed", "T", "key ghp_" + "a" * 36, now=NOW)
+            body = next(a for a in run.call_args.args[0] if a.startswith("body="))
+            self.assertNotIn("ghp_", body)
 
     def test_event_filter_and_no_raise(self):
         with tempfile.TemporaryDirectory() as d:

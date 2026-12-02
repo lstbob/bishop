@@ -31,7 +31,7 @@ FNS = {
 def _extra_node(name: str, cmds: list[str]):
     def run(f, ctx) -> str:
         for cmd in cmds:
-            code, out = shell.run_shell(cmd, ctx.wt, f.cfg.limits.stage_timeout_sec)
+            code, out = shell.run_shell(cmd, ctx.wt, f.cfg.limits.stage_timeout_sec, base=f.gate_base_env())
             if code != 0:
                 raise Stop("needs_human", f"{name} failed: {shell.tail(out, 10)}")
         return "ok"

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cloudItems, cloudWatcher, parseCloudLog, parseStateComment } from './cloud.mjs';
+import { cloudItems, cloudWatcher, parseCloudLog, parseStateComment, pickState } from './cloud.mjs';
 
 const run = (id, status, conclusion = null) => ({
   id, status, conclusion, event: 'schedule', created_at: '2026-12-01T21:00:00Z',
@@ -112,4 +112,26 @@ test('cloudItems items have no run yet', () => {
   const items = cloudItems([{ repo: 'o/r', issues, prs: [] }], [], 'bishop');
   assert.equal(items.length, 1);
   assert.equal(items[0].run, null);
+});
+
+const comment = (assoc, node) => ({
+  author_association: assoc,
+  body: stateBody(`{"owner":"o","repo":"r","number":1,"node":"${node}"}`),
+});
+
+test('pickState prefers the owner comment over a later untrusted one', () => {
+  const s = pickState([comment('OWNER', 'spec'), comment('NONE', 'evil')]);
+  assert.equal(s.node, 'spec');
+});
+
+test('pickState returns null when only an untrusted comment has the marker', () => {
+  assert.equal(pickState([comment('NONE', 'evil')]), null);
+});
+
+test('pickState accepts a collaborator comment', () => {
+  assert.equal(pickState([comment('COLLABORATOR', 'build')]).node, 'build');
+});
+
+test('pickState returns null for no comments', () => {
+  assert.equal(pickState([]), null);
 });
