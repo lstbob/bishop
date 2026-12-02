@@ -121,7 +121,7 @@ def proc(stdout="", rc=0, stderr=""):
 
 
 def agent_cfg():
-    cfg = SimpleNamespace(agent=AgentCfg(), limits=Limits())
+    cfg = SimpleNamespace(agent=AgentCfg(), limits=Limits(), workdir=None)
     cfg.effort_for = lambda role: Config.effort_for(cfg, role)
     return cfg
 
@@ -190,7 +190,8 @@ class FactorySessionTests(unittest.TestCase):
     def make(self, d, reuse):
         cfg = SimpleNamespace(
             workdir=Path(d), max_parallel=1, trigger_label="bishop", executor="any", max_cost_usd_per_day=0,
-            max_consecutive_failures=3, limits=Limits(), projects=[], agent=SimpleNamespace(reuse_session=reuse),
+            max_consecutive_failures=3, limits=Limits(), projects=[],
+            agent=SimpleNamespace(reuse_session=reuse, keep_env=[]), publish_state=False,
         )
         usage.save_snapshot(cfg.workdir, usage.Snapshot(datetime.now().astimezone().isoformat(), []))
         return Factory(cfg, log=lambda m: None)

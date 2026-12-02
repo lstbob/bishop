@@ -59,7 +59,7 @@ def merge_with_retry(
 def release(
     owner: str, repo: str, mirror: Path, develop: str, main: str,
     timeout_sec: int = 2400, poll_sec: int = 30, grace_sec: int = 180,
-    sleep=time.sleep, clock=time.time,
+    sleep=time.sleep, clock=time.time, allow_no_checks: bool = False,
 ) -> str:
     with gitops.repo_lock(f"release:{owner}/{repo}"):
         _git(mirror, "fetch", "--prune", "--tags", "origin")
@@ -80,6 +80,8 @@ def release(
             raise ReleaseBlocked(
                 f"the checks of release PR #{pr} did not pass ({result}); the PR stays open"
             )
+        if result == "none" and not allow_no_checks:
+            raise ReleaseBlocked(f"release PR #{pr} has no checks; the PR stays open")
         gh.pr_merge(owner, repo, pr, delete_branch=True)
         _git(mirror, "fetch", "--prune", "origin")
         _git(mirror, "tag", "-a", f"v{version}", f"origin/{main}", "-m", f"Release {version}")

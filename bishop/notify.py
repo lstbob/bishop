@@ -9,6 +9,7 @@ from pathlib import Path
 
 from bishop import shell
 from bishop.config import Config
+from bishop.redact import redact
 
 MAX_BODY = 60000
 DEDUP_HOURS = 24
@@ -113,6 +114,7 @@ def send(cfg: Config, event: str, title: str, body: str, log=None, now: datetime
     log = log or (lambda msg: None)
     now = now or datetime.now().astimezone()
     note = cfg.notify
+    body = redact(body)
     try:
         if event not in note.on:
             return False
@@ -122,24 +124,25 @@ def send(cfg: Config, event: str, title: str, body: str, log=None, now: datetime
             if already_sent(cfg.workdir, event, title, now):
                 return False
             cfg.workdir.mkdir(parents=True, exist_ok=True)
-            _record(cfg.workdir, event, title, now)
-        sent = False
-        if note.github_repo:
-            proc = shell.run([
-                "gh", "workflow", "run", note.workflow, "-R", note.github_repo,
-                "-f", f"title={title}", "-f", f"body={body[:MAX_BODY]}",
-                "-f", f"assignee={note.assignee}", "-f", f"labels=bishop-alert,{event}",
-            ], check=False)
-            sent = proc.returncode == 0
-            if not sent:
-                log(f"notify failed: {(proc.stderr or proc.stdout or '').strip()[:200]}")
-        if note.command:
-            env = {**os.environ, "BISHOP_NOTIFY_TITLE": title, "BISHOP_NOTIFY_BODY": body}
-            proc = shell.run(["bash", "-lc", note.command], input=body, env=env, check=False, timeout=60)
-            sent = sent or proc.returncode == 0
-            if proc.returncode != 0:
-                log(f"notify command failed: {(proc.stderr or '').strip()[:200]}")
-        return sent
+            sent = False
+            if note.github_repo:
+                proc = shell.run([
+                    "gh", "workflow", "run", note.workflow, "-R", note.github_repo,
+                    "-f", f"title={title}", "-f", f"body={body[:MAX_BODY]}",
+                    "-f", f"assignee={note.assignee}", "-f", f"labels=bishop-alert,{event}",
+                ], check=False)
+                sent = proc.returncode == 0
+                if not sent:
+                    log(f"notify failed: {(proc.stderr or proc.stdout or '').strip()[:200]}")
+            if note.command:
+                env = {**os.environ, "BISHOP_NOTIFY_TITLE": title, "BISHOP_NOTIFY_BODY": body}
+                proc = shell.run(["bash", "-lc", note.command], input=body, env=env, check=False, timeout=60)
+                sent = sent or proc.returncode == 0
+                if proc.returncode != 0:
+                    log(f"notify command failed: {(proc.stderr or '').strip()[:200]}")
+            if sent:
+                _record(cfg.workdir, event, title, now)
+            return sent
     except Exception as exc:
         log(f"notify error: {exc}")
         return False

@@ -109,7 +109,8 @@ def log_excerpt(out: str, max_lines: int = 40, max_chars: int = 600) -> str:
 
 
 def run_commands(
-    gate: Gate, cmds: list[str], wt: Path, env: dict[str, str], log=None
+    gate: Gate, cmds: list[str], wt: Path, env: dict[str, str], log=None,
+    base: dict[str, str] | None = None,
 ) -> list[dict]:
     """Run the commands in order; rerun a failing one `gate.retries` times; stop at the first failure."""
     entries: list[dict] = []
@@ -119,7 +120,7 @@ def run_commands(
         retried = 0
         while True:
             start = time.time()
-            code, out = shell.run_shell(cmd, wt, gate.timeout_sec, env=env)
+            code, out = shell.run_shell(cmd, wt, gate.timeout_sec, env=env, base=base)
             if code == 0 or retried >= gate.retries:
                 break
             retried += 1

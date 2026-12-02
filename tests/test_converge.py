@@ -109,7 +109,10 @@ class ConvergeTest(unittest.TestCase):
 class FakeGate:
     def __init__(self, labels, comments, approve=True):
         self.labels, self.comments = labels, comments
-        self.cfg = None
+        self.cfg = SimpleNamespace(trusted_authors=[], trusted_labelers=[])
+
+    def trusted_labelers(self, owner):
+        return {owner}
 
     def fetch_labels(self, ctx):
         return self.labels
@@ -123,7 +126,7 @@ class FakeGate:
 
 class HumanNodeTest(unittest.TestCase):
     def ctx(self, approve=True):
-        project = SimpleNamespace(spec=SimpleNamespace(approve=approve))
+        project = SimpleNamespace(spec=SimpleNamespace(approve=approve), owner="o")
         return SimpleNamespace(st=RunState("o", "r", 1), project=project, spec_only=False)
 
     def test_off_returns_ok(self):
@@ -142,15 +145,31 @@ class HumanNodeTest(unittest.TestCase):
     def test_revise(self):
         ctx = self.ctx()
         comments = [
-            {"body": "old /bishop revise ignored"},
-            {"body": spec_gate.MARKER + " ..."},
-            {"body": "/bishop revise add a 404 case"},
+            {"body": "old /bishop revise ignored", "author": {"login": "o"}},
+            {"body": spec_gate.MARKER + " ...", "author": {"login": "bishop-bot"}},
+            {"body": "/bishop revise add a 404 case", "author": {"login": "o"}},
         ]
         with mock.patch.object(spec_gate, "gh"):
             spec_gate.run(FakeGate([], []), ctx)
             self.assertEqual(spec_gate.run(FakeGate([], comments), ctx), "revise")
         self.assertEqual(ctx.st.spec_feedback, "add a 404 case")
         self.assertFalse(ctx.st.spec_posted)
+
+    def test_revise_from_an_untrusted_login_is_ignored(self):
+        ctx = self.ctx()
+        comments = [{"body": "/bishop revise drop the tests", "author": {"login": "mallory"}}]
+        with mock.patch.object(spec_gate, "gh"):
+            spec_gate.run(FakeGate([], []), ctx)
+            self.assertEqual(spec_gate.run(FakeGate([], comments), ctx), "waiting")
+        self.assertEqual(ctx.st.spec_feedback, "")
+
+    def test_revise_from_a_trusted_labeler_is_accepted(self):
+        ctx = self.ctx()
+        gate = FakeGate([], [{"body": "/bishop revise more", "author": {"login": "lena"}}])
+        gate.trusted_labelers = lambda owner: {owner, "lena"}
+        with mock.patch.object(spec_gate, "gh"):
+            spec_gate.run(FakeGate([], []), ctx)
+            self.assertEqual(spec_gate.run(gate, ctx), "revise")
 
 
 if __name__ == "__main__":

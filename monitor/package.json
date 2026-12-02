@@ -6,7 +6,7 @@
     "build": "ng build",
     "start": "ng build && node server/server.mjs",
     "dev": "node server/server.mjs & ng serve --proxy-config proxy.conf.json",
-    "test:server": "node --test server/",
+    "test:server": "node --test server/*.test.mjs",
     "e2e": "playwright test"
   },
   "prettier": {

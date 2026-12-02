@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 
 from bishop import shell
+from bishop.redact import redact
 from bishop.shell import CommandError
 
 GH = "gh"
@@ -39,6 +40,10 @@ def parse_ref(ref: str, default_owner: str | None) -> tuple[str, str, int]:
             raise ValueError(f"bad issue ref: {ref}")
         return default_owner, m.group(1), int(m.group(2))
     raise ValueError(f"bad issue ref: {ref}")
+
+
+def _clean(body: str) -> str:
+    return redact(body)
 
 
 def _gh(args: list[str], **kwargs) -> str:
@@ -167,7 +172,7 @@ def ensure_labels(owner: str, repo: str, labels: dict[str, tuple[str, str]]) -> 
 
 
 def comment(owner: str, repo: str, number: int, body: str) -> None:
-    _gh(["issue", "comment", str(number), "-R", f"{owner}/{repo}", "--body-file", "-"], input=body)
+    _gh(["issue", "comment", str(number), "-R", f"{owner}/{repo}", "--body-file", "-"], input=_clean(body))
 
 
 def create_comment(owner: str, repo: str, number: int, body: str) -> int:
@@ -194,7 +199,7 @@ def create_pr(
     ]
     if draft:
         args.append("--draft")
-    out = _gh(args, input=body).strip()
+    out = _gh(args, input=_clean(body)).strip()
     return int(out.rsplit("/", 1)[-1])
 
 
@@ -221,7 +226,7 @@ def pr_merge(owner: str, repo: str, pr: int, delete_branch: bool = True) -> None
 
 
 def close_issue(owner: str, repo: str, number: int, body: str) -> None:
-    _gh(["issue", "close", str(number), "-R", f"{owner}/{repo}", "--comment", body])
+    _gh(["issue", "close", str(number), "-R", f"{owner}/{repo}", "--comment", _clean(body)])
 
 
 def pr_checks(owner: str, repo: str, pr: int) -> list[dict]:
@@ -319,7 +324,7 @@ def create_issue(owner: str, repo: str, title: str, body: str, labels: list[str]
     args = ["issue", "create", "-R", f"{owner}/{repo}", "--title", title, "--body-file", "-"]
     for label in labels:
         args += ["--label", label]
-    return _gh(args, input=body).strip()
+    return _gh(args, input=_clean(body)).strip()
 
 
 def search_open_issue(owner: str, repo: str, title: str) -> int | None:
@@ -345,7 +350,7 @@ def issue_state(owner: str, repo: str, number: int) -> str:
 
 
 def edit_pr_body(owner: str, repo: str, pr: int, body: str) -> None:
-    _gh(["pr", "edit", str(pr), "-R", f"{owner}/{repo}", "--body-file", "-"], input=body)
+    _gh(["pr", "edit", str(pr), "-R", f"{owner}/{repo}", "--body-file", "-"], input=_clean(body))
 
 
 def issue_comments(owner: str, repo: str, number: int) -> list[dict]:

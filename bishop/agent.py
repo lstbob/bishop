@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import re
 import subprocess
 from dataclasses import dataclass, field
@@ -11,6 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from bishop import env as envmod
 from bishop import shell, usage
 from bishop.config import Config
 
@@ -301,7 +301,7 @@ def call(
     else:
         base += ["--disallowedTools", "Bash(git push*)", "Bash(git commit*)", "Bash(gh *)"]
 
-    env = {**os.environ, "BISHOP_ROLE": role}
+    env = envmod.agent_env(cfg.agent.keep_env, cfg.workdir, {"BISHOP_ROLE": role})
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
     def attempt(session: str) -> AgentResult:

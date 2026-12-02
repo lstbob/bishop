@@ -94,14 +94,22 @@ async function readCloudLog(config, id) {
   }
 }
 
+const TRUSTED_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+
+export function pickState(comments) {
+  for (let n = comments.length - 1; n >= 0; n--) {
+    if (!TRUSTED_ASSOCIATIONS.has(comments[n].author_association)) continue;
+    const state = parseStateComment(comments[n].body);
+    if (state) return state;
+  }
+  return null;
+}
+
 async function readItemRun(item) {
   try {
     const comments = await gh(['api', `repos/${item.repo}/issues/${item.number}/comments?per_page=100`]);
-    for (let n = comments.length - 1; n >= 0; n--) {
-      const state = parseStateComment(comments[n].body);
-      if (state) return mapRun(state);
-    }
-    return null;
+    const state = pickState(comments);
+    return state ? mapRun(state) : null;
   } catch {
     return null;
   }

@@ -140,6 +140,7 @@ class StartStackTests(unittest.TestCase):
     def run_stack(self, codes, retries):
         f = SimpleNamespace(
             cfg=SimpleNamespace(limits=SimpleNamespace(e2e_up_retries=retries)), _log=lambda st, msg: None,
+            gate_base_env=lambda: {},
         )
         ctx = SimpleNamespace(
             st=RunState("o", "r", 1), rd=Path("/rd"), wt=Path("/wt"), e2e_wt=None, project=None, e2e_repo="",
@@ -148,7 +149,7 @@ class StartStackTests(unittest.TestCase):
         gate = SimpleNamespace(cwd="")
         calls = []
 
-        def fake(cmd, cwd, timeout, env=None):
+        def fake(cmd, cwd, timeout, env=None, base=None):
             calls.append(cmd)
             return codes[len(calls) - 1], "out"
 

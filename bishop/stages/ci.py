@@ -73,6 +73,16 @@ def run(f, ctx) -> str:
             any(s == "none" for s in summaries.values()) and elapsed <= limits.ci_appear_grace_sec
         )
         if not waiting:
+            missing = [
+                repo for repo, s in summaries.items()
+                if s == "none" and repo not in ctx.project.no_checks_repos
+            ]
+            if missing:
+                raise Stop(
+                    "needs_human",
+                    f"no CI checks appeared for the PR in {', '.join(missing)} after "
+                    f"{limits.ci_appear_grace_sec} s; add the repo to no_checks_repos if it has no CI",
+                )
             return "ok"
         if elapsed > limits.ci_timeout_sec:
             raise Stop("needs_human", "CI timed out")

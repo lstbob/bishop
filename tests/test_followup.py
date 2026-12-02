@@ -12,7 +12,7 @@ from bishop.state import RunState
 
 
 def make_factory(workdir, auto_release=True):
-    project = SimpleNamespace(branching="gitflow", develop_branch="develop", default_branch="main")
+    project = SimpleNamespace(branching="gitflow", develop_branch="develop", default_branch="main", no_checks_repos=[])
     cfg = SimpleNamespace(
         workdir=Path(workdir), auto_release=auto_release, limits=Limits(), notify=Notify(),
         project_for=lambda owner, repo: project,
@@ -60,6 +60,7 @@ class CheckAwaitingTests(unittest.TestCase):
                 timeout_sec=f.cfg.limits.ci_timeout_sec,
                 poll_sec=f.cfg.limits.ci_poll_sec,
                 grace_sec=f.cfg.limits.ci_appear_grace_sec,
+                allow_no_checks=False,
             )
             gh.close_issue.assert_called_once()
             self.assertEqual(gh.close_issue.call_args.args[:3], ("o", "r", 7))

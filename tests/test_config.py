@@ -84,6 +84,22 @@ class ConfigTest(unittest.TestCase):
             main = MAIN + "publish_state = true\n"
             self.assertTrue(load_config(write_config(Path(d), main=main)).publish_state)
 
+    def test_no_checks_repos(self):
+        with tempfile.TemporaryDirectory() as d:
+            project = PROJECT.replace('repos = ["api", "ui"]', 'repos = ["api", "ui"]\nno_checks_repos = ["ui"]')
+            cfg = load_config(write_config(Path(d), project=project))
+            self.assertEqual(cfg.project_for("acme", "ui").no_checks_repos, ["ui"])
+            cfg = load_config(write_config(Path(d)))
+            self.assertEqual(cfg.project_for("acme", "ui").no_checks_repos, [])
+
+    def test_agent_keep_env(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(load_config(write_config(Path(d))).agent.keep_env, [])
+        with tempfile.TemporaryDirectory() as d:
+            main = MAIN + '\n[agent]\nkeep_env = ["GH_TOKEN", "NUGET_TOKEN"]\n'
+            cfg = load_config(write_config(Path(d), main=main))
+            self.assertEqual(cfg.agent.keep_env, ["GH_TOKEN", "NUGET_TOKEN"])
+
     def test_review_paths(self):
         with tempfile.TemporaryDirectory() as d:
             project = PROJECT.replace('repos = ["api", "ui"]', 'repos = ["api", "ui"]\nreview_paths = [".github/**"]')
