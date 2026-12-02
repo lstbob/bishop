@@ -33,4 +33,4 @@ jobs:
         run: python -m unittest discover -s tests -q
       - name: Run the monitor server tests
         working-directory: monitor
-        run: node --test server/
+        run: node --test server/*.test.mjs
