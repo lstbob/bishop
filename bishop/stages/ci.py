@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime
 
 from bishop import gates, gh, gitops, state
 from bishop.graph import Stop
@@ -14,11 +15,25 @@ def _failure_detail(ctx, failed: list[str]) -> str:
     for repo in failed:
         names = [
             c.get("name", "") for c in gh.pr_checks(st.owner, repo, st.prs[repo])
-            if c.get("bucket") in ("fail", "cancel")
+            if c.get("bucket") in FAILED
         ]
         lines.append(f"Failed CI jobs in {repo}: " + ", ".join(names))
         lines.append(gates.failure_excerpt(gh.failed_run_logs(st.owner, repo, ctx.branch_for(repo))))
     return "\n".join(lines)
+
+
+FAILED = ("fail", "cancel")
+STALE = "the failed checks are older than the resume of this run"
+
+
+def stale_reason(st, checks: list[dict]) -> str:
+    since = state.resumed_at(st)
+    ended = [c.get("completedAt") or "" for c in checks if c.get("bucket") in FAILED]
+    if since is None or not ended or not all(ended):
+        return ""
+    if all(datetime.fromisoformat(at.replace("Z", "+00:00")) < since for at in ended):
+        return STALE
+    return ""
 
 
 def run(f, ctx) -> str:
@@ -26,8 +41,9 @@ def run(f, ctx) -> str:
     start = time.time()
     while True:
         summaries = {}
+        seen = {}
         for repo, pr in st.prs.items():
-            checks = gh.pr_checks(st.owner, repo, pr)
+            checks = seen[repo] = gh.pr_checks(st.owner, repo, pr)
             summaries[repo] = gh.checks_summary(checks)
             links = [c for c in checks if c.get("link")]
             pick = next((c for c in links if c.get("bucket") == "fail"), links[0] if links else None)
@@ -38,15 +54,12 @@ def run(f, ctx) -> str:
         if failed:
             if st.ci_reruns < limits.max_ci_reruns:
                 repo = failed[0]
-                logs = gh.failed_run_logs(st.owner, repo, ctx.branch_for(repo))
-                reason = gates.infra_reason(logs)
+                reason = stale_reason(st, seen[repo]) or gates.infra_reason(
+                    gh.failed_run_logs(st.owner, repo, ctx.branch_for(repo))
+                )
                 if reason and gh.rerun_failed(st.owner, repo, ctx.branch_for(repo)):
                     st.ci_reruns += 1
-                    f._log(
-                        st,
-                        f"CI failed in {repo} because of the infrastructure ({reason}); "
-                        "running the failed jobs again",
-                    )
+                    f._log(st, f"CI failed in {repo} with no fault of the change ({reason}); running the failed jobs again")
                     state.save(st, ctx.rd)
                     time.sleep(limits.ci_poll_sec)
                     start = time.time()
@@ -68,8 +81,11 @@ def run(f, ctx) -> str:
 
 def fix(f, ctx) -> str:
     st = ctx.st
-    st.ci_round += 1
     repo = st.ci_fail_repo or st.repo
+    if gh.checks_summary(gh.pr_checks(st.owner, repo, st.prs[repo])) != "fail":
+        f._log(st, f"CI does not fail in {repo}; no fix is necessary")
+        return "ok"
+    st.ci_round += 1
     f._log(st, f"CI failed in {repo}; fix round {st.ci_round}")
     logs = gh.failed_run_logs(st.owner, repo, ctx.branch_for(repo))
     ctx.focus = repo

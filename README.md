@@ -98,7 +98,7 @@ A failing test means that the product code is wrong. Every agent gets this rule 
 - The reviewer reports a weakened or tagged test as a `blocker`.
 - Review findings on locked test files go to the tests agent. A change that the guard reverts is reported to the agent and on the PR.
 
-bishop does not call an agent for a failure of the infrastructure. Code looks for known signs in the output of a gate or of a CI job: Docker, network, registry, rate limit, and credential errors. For such a gate failure the run stops with `needs_human`, and the stop comment shows the output. A project can add its own signs with `infra_patterns` in `[project.e2e]`. The start of the e2e stack runs again one time first (`e2e_up_retries`). For such a CI failure bishop runs the failed jobs again one time (`max_ci_reruns`) before the fix agent.
+bishop does not call an agent for a failure of the infrastructure. Code looks for known signs in the output of a gate or of a CI job: Docker, network, registry, rate limit, and credential errors. For such a gate failure the run stops with `needs_human`, and the stop comment shows the output. A project can add its own signs with `infra_patterns` in `[project.e2e]`. The start of the e2e stack runs again one time first (`e2e_up_retries`). For such a CI failure bishop runs the failed jobs again one time (`max_ci_reruns`) before the fix agent. bishop does the same if all failed CI checks are older than the last resume of the run. If CI does not fail when the fix step starts, the step calls no agent.
 
 ## Models by complexity
 
@@ -314,7 +314,7 @@ Commands:
 - `max_spec_fixes`: 2
 - `max_node_visits`: 12
 - `e2e_up_retries`: 1 (reruns of a failed e2e stack start)
-- `max_ci_reruns`: 1 (reruns of failed CI jobs after an infrastructure failure)
+- `max_ci_reruns`: 1 (reruns of failed CI jobs after an infrastructure failure or an old failure)
 - `max_diff_lines`: 1500
 
 The ledger (`ledger.jsonl` in the work folder) records the cost of each agent call. Use `bishop cost` to read it.

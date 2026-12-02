@@ -120,6 +120,16 @@ def list_all(workdir: Path) -> list[RunState]:
     return states
 
 
+RESUMED_BY_USER = "resumed by a person"
+
+
+def resumed_at(st: RunState) -> datetime | None:
+    for entry in reversed(st.history):
+        if entry.get("note") == RESUMED_BY_USER:
+            return datetime.fromisoformat(entry["at"]).astimezone()
+    return None
+
+
 def last_checkpoint(st: RunState) -> str:
     for entry in reversed(st.history):
         stage = entry.get("stage")

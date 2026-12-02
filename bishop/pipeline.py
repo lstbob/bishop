@@ -17,7 +17,7 @@ from bishop.state import RunState
 LABELS = gh.BISHOP_LABELS
 STOPPED_BY_USER = "stopped by the user"
 CLOSED_ON_GITHUB = "the issue was closed on GitHub"
-RESUMED_BY_USER = "resumed by a person"
+RESUMED_BY_USER = state.RESUMED_BY_USER
 PAUSED_PREFIX = "paused: "
 APPROVE_LABEL = "bishop:approve"
 LOCAL_LABEL = "bishop:local"
