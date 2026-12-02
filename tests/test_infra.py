@@ -208,6 +208,37 @@ class CiRerunTests(unittest.TestCase):
         self.assertEqual(result, "failed")
         rerun.assert_not_called()
 
+    def run_resumed(self, resumed, completed):
+        f, ctx = self.setup(0)
+        ctx.st.history.append({"at": resumed, "stage": "pr_open", "note": ci.state.RESUMED_BY_USER})
+        checks = [{"bucket": "fail", "completedAt": completed}]
+        with mock.patch.object(ci.gh, "pr_checks", return_value=checks), \
+                mock.patch.object(ci.gh, "checks_summary", side_effect=["fail", "pass"]), \
+                mock.patch.object(ci.gh, "failed_run_logs", return_value="error CS1002"), \
+                mock.patch.object(ci.gh, "rerun_failed", return_value=1) as rerun, \
+                mock.patch.object(ci.state, "save"), \
+                mock.patch.object(ci.time, "sleep"):
+            return ci.run(f, ctx), rerun
+
+    def test_failure_older_than_the_resume_reruns(self):
+        result, rerun = self.run_resumed("2026-12-02T19:37:13+00:00", "2026-12-01T22:41:00Z")
+        self.assertEqual(result, "ok")
+        self.assertEqual(rerun.call_count, 1)
+
+    def test_failure_after_the_resume_goes_to_the_fix(self):
+        result, rerun = self.run_resumed("2026-12-02T19:37:13+00:00", "2026-12-02T19:45:00Z")
+        self.assertEqual(result, "failed")
+        rerun.assert_not_called()
+
+    def test_fix_returns_when_ci_does_not_fail(self):
+        f, ctx = self.setup(0)
+        with mock.patch.object(ci.gh, "pr_checks", return_value=[]), \
+                mock.patch.object(ci.gh, "checks_summary", return_value="pending"), \
+                mock.patch.object(ci.converge, "loop") as loop:
+            self.assertEqual(ci.fix(f, ctx), "ok")
+        loop.assert_not_called()
+        self.assertEqual(ctx.st.ci_round, 0)
+
     def test_rerun_budget_used(self):
         result, rerun, _ = self.run_ci(1, "toomanyrequests: slow down", ["fail"])
         self.assertEqual(result, "failed")

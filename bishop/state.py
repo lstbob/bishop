@@ -15,6 +15,7 @@ STAGE_MIGRATION = {"planned": "specified"}
 TERMINAL = {"done", "needs_human", "failed", "skipped", "closed"}
 STOPPED_BY_USER = "stopped by the user"
 PAUSED_PREFIX = "paused: "
+RESUMED_BY_USER = "resumed by a person"
 
 
 @dataclass
@@ -120,6 +121,13 @@ def list_all(workdir: Path) -> list[RunState]:
         if loaded:
             states.append(loaded)
     return states
+
+
+def resumed_at(st: RunState) -> datetime | None:
+    for entry in reversed(st.history):
+        if entry.get("note") == RESUMED_BY_USER:
+            return datetime.fromisoformat(entry["at"]).astimezone()
+    return None
 
 
 def last_checkpoint(st: RunState) -> str:

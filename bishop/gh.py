@@ -231,7 +231,7 @@ def close_issue(owner: str, repo: str, number: int, body: str) -> None:
 
 def pr_checks(owner: str, repo: str, pr: int) -> list[dict]:
     proc = shell.run(
-        [GH, "pr", "checks", str(pr), "-R", f"{owner}/{repo}", "--json", "name,state,bucket,link"],
+        [GH, "pr", "checks", str(pr), "-R", f"{owner}/{repo}", "--json", "name,state,bucket,link,completedAt"],
         check=False,
     )
     try:
