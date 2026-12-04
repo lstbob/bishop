@@ -82,7 +82,7 @@ class HandleStopTests(unittest.TestCase):
         short = "The agent finished the first part of the work."
         self.assertEqual(st.history[-1]["note"], short)
         self.assertEqual(st.stop_text, SENTENCE_INPUT)
-        self.assertEqual(notify_run.call_args.args[3], short)
+        notify_run.assert_not_called()
         body = comment.call_args.args[3]
         self.assertIn(f"**Reason:** {short}", body)
         self.assertIn("<details>", body)

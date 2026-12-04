@@ -26,7 +26,7 @@ effort = "high"
 reuse_session = true
 
 [notify]
-on = ["needs_human", "failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause", "improve_pr", "improve_merged", "review_needed"]
+on = ["failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause", "improve_pr", "improve_merged", "review_needed"]
 github_repo = "lstbob/bishop"
 workflow = "notify.yml"
 assignee = "lstbob"
