@@ -155,13 +155,13 @@ def cmd_cost(cfg: Config, args: argparse.Namespace) -> int:
 def cmd_notify_test(cfg: Config, args: argparse.Namespace) -> int:
     from bishop import notify
     now = datetime.now().astimezone()
-    cfg.notify.on = sorted({*cfg.notify.on, "needs_human"})
+    cfg.notify.on = sorted({*cfg.notify.on, "failed"})
     body = notify.render_body(
         now=now, ref="factory", issue_url="", prs=[], why="this is a test event",
         detail="", run_folder=str(cfg.workdir), cost=0.0, next="No action needed.",
     )
     title = f"bishop: test notification {now:%Y-%m-%d %H:%M:%S}"
-    ok = notify.send(cfg, "needs_human", title, body, print, now)
+    ok = notify.send(cfg, "failed", title, body, print, now)
     print("sent" if ok else "not sent: set [notify] github_repo or command")
     return 0 if ok else 1
 

@@ -340,9 +340,7 @@ class Factory:
         if stop.stage == "needs_human" and not ctx.spec_only:
             self._push_wip(ctx)
         if not ctx.spec_only:
-            if stop.stage == "needs_human":
-                self.notify_run(ctx, "needs_human", "needs_human", short)
-            elif stop.stage == "waiting" and st.resume_after:
+            if stop.stage == "waiting" and st.resume_after:
                 self.notify_run(ctx, "waiting_limit", "waiting", short)
             elif stop.reason.startswith("the daily budget"):
                 self.notify_factory(

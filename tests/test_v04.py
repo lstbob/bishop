@@ -440,8 +440,7 @@ class NotifyTests(unittest.TestCase):
             with mock.patch.object(gh, "edit_labels"), mock.patch.object(gh, "comment"), \
                     mock.patch.object(pipeline.notify, "send") as send:
                 f._handle_stop(ctx, Stop("needs_human", "why"))
-            self.assertEqual(send.call_args.args[1], "needs_human")
-            self.assertIn("o/r#4 needs_human", send.call_args.args[2])
+            send.assert_not_called()
 
 
 class LimitsConfigTests(unittest.TestCase):

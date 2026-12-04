@@ -19,7 +19,7 @@ DEFAULT_EFFORTS = {
 }
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 TIER_ROLES = {"implement", "fix", "review", "tests", "security"}
-NOTIFY_EVENTS = {"needs_human", "failed", "circuit_open", "daily_budget", "done", "waiting_limit",
+NOTIFY_EVENTS = {"failed", "circuit_open", "daily_budget", "done", "waiting_limit",
                  "usage_warning", "usage_pause", "improve_pr", "improve_merged", "review_needed"}
 
 
@@ -66,7 +66,7 @@ class Limits:
 class Notify:
     on: list[str] = field(
         default_factory=lambda: [
-            "needs_human", "failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause",
+            "failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause",
             "review_needed",
         ]
     )
