@@ -90,6 +90,28 @@ class EvaluateTests(unittest.TestCase):
                 gate.reason, "Claude usage is at 71% of the 5-hour limit (bishop pauses at 70%)"
             )
 
+    def test_window_after_its_reset_does_not_pause(self):
+        past = int((NOW - timedelta(minutes=5)).timestamp())
+        with tempfile.TemporaryDirectory() as d:
+            s = usage.Snapshot("2026-11-29T05:00:00", [usage.Window("five_hour", 0.70, past)])
+            gate = self.gate(d, s)
+        self.assertEqual(gate.status, "ok")
+
+    def test_window_before_its_reset_still_pauses(self):
+        future = int((NOW + timedelta(minutes=5)).timestamp())
+        with tempfile.TemporaryDirectory() as d:
+            s = usage.Snapshot("2026-11-29T09:00:00", [usage.Window("five_hour", 0.70, future)])
+            gate = self.gate(d, s)
+        self.assertEqual(gate.status, "paused")
+
+    def test_manual_pause_wins_after_the_reset(self):
+        past = int((NOW - timedelta(minutes=5)).timestamp())
+        with tempfile.TemporaryDirectory() as d:
+            usage.pause(Path(d), NOW)
+            s = usage.Snapshot("2026-11-29T05:00:00", [usage.Window("five_hour", 0.70, past)])
+            gate = self.gate(d, s)
+        self.assertEqual((gate.status, gate.reason), ("paused", "paused by the user"))
+
     def test_manual_pause_wins(self):
         with tempfile.TemporaryDirectory() as d:
             usage.pause(Path(d), NOW)
