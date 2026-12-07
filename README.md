@@ -174,6 +174,8 @@ Do not add the label `bishop:local`. An issue with this label runs only on the l
 
 Copy `contrib/bishop-watch.service` to `~/.config/systemd/user/`. Then run `systemctl --user enable --now bishop-watch`.
 
+A service does not read the shell profile. If a Dockerfile restores packages from GitHub Packages, put a token in `~/.config/tsqr/packages.token` (mode 600). The unit reads it into `GITHUB_PACKAGES_TOKEN` when it starts. The unit file does not hold the token. Give the token only the scope `read:packages`, because agents and gates can read it. `bishop doctor` reports a token with more scopes.
+
 To run the dashboard as a service too, copy `contrib/bishop-monitor.service` to `~/.config/systemd/user/`. Then run `systemctl --user enable --now bishop-monitor`. See `monitor/README.md`.
 
 ## Any project

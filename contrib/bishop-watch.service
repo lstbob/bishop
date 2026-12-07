@@ -5,7 +5,7 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=%h/dev/bishop
-ExecStart=/usr/bin/env python3 -m bishop watch --interval 300
+ExecStart=/bin/sh -c 'if [ -r %h/.config/tsqr/packages.token ]; then GITHUB_PACKAGES_TOKEN="$$(cat %h/.config/tsqr/packages.token)"; export GITHUB_PACKAGES_TOKEN; fi; exec /usr/bin/env python3 -m bishop watch --interval 300'
 Restart=on-failure
 RestartSec=60
 

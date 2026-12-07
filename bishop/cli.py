@@ -11,7 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from bishop import detect, gh, gitops, improve, initcmd, ledger, pipeline, proposals, speclint, state, stages, usage
+from bishop import detect, gh, gitops, improve, initcmd, ledger, pipeline, proposals, speclint, state, stages, tokencheck, usage
 from bishop.config import Config, load_config
 from bishop.shell import CommandError, run
 
@@ -430,6 +430,8 @@ def cmd_doctor(cfg: Config | None, args: argparse.Namespace, config_error: str =
     for name, cmd in _optional_checks(cfg):
         proc = run(cmd, check=False, timeout=30) if shutil.which(cmd[0]) else None
         print(f"{'ok' if proc and proc.returncode == 0 else 'warn':4}  {name}")
+    token_ok, token_detail = tokencheck.packages_token_status()
+    print(f"{'ok' if token_ok else 'warn':4}  packages token: {token_detail}")
     return 0 if all(ok for _, ok, _ in results) else 1
 
 
