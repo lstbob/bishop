@@ -92,8 +92,12 @@ def run(f, ctx) -> str:
 def fix(f, ctx) -> str:
     st = ctx.st
     repo = st.ci_fail_repo or st.repo
-    if gh.checks_summary(gh.pr_checks(st.owner, repo, st.prs[repo])) != "fail":
+    checks = gh.pr_checks(st.owner, repo, st.prs[repo])
+    if gh.checks_summary(checks) != "fail":
         f._log(st, f"CI does not fail in {repo}; no fix is necessary")
+        return "ok"
+    if stale_reason(st, checks):
+        f._log(st, f"the failed checks in {repo} are older than the resume; bishop reads CI again")
         return "ok"
     st.ci_round += 1
     f._log(st, f"CI failed in {repo}; fix round {st.ci_round}")

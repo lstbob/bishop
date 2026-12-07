@@ -164,7 +164,8 @@ class Factory:
         cfg = self.cfg
         st = state.load(rd) or RunState(owner, repo, number)
         if retry and st.stage in ("failed", "needs_human") and st.node:
-            st.stage = state.last_checkpoint(st)
+            st.advance(state.last_checkpoint(st), RESUMED_BY_USER)
+            st.gates = []
             st.claimed = False
             self._log(st, f"retry from node {st.node}")
         if st.stage in state.TERMINAL and not fresh:
