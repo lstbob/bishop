@@ -87,6 +87,44 @@ class ConvergeTest(unittest.TestCase):
             h.ctx.st.tests_commit = {"r": "abc"}
             self.assertEqual(h.run(), "ok")
 
+    def test_resumed_run_with_passing_gates_does_not_call_the_agent(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Harness(d, [None])
+            h.ctx.st.impl = {"status": "done", "commit_subject": "Do it"}
+            calls = []
+            patches = h.patches()
+            for p in patches:
+                p.start()
+            try:
+                with mock.patch.object(converge, "_agent", lambda *a: calls.append(a) or {}):
+                    result = converge.loop(h.f, h.ctx, "implement", "", 6, "implement")
+            finally:
+                for p in patches:
+                    p.stop()
+        self.assertEqual(result, "ok")
+        self.assertEqual(calls, [])
+        self.assertEqual(h.commits, ["Do it"])
+
+    def test_resumed_run_with_failing_gates_sends_the_failure_to_the_agent(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Harness(d, [entry(tail="still broken"), None])
+            h.ctx.st.impl = {"status": "done"}
+            triggers = []
+            patches = h.patches()
+            for p in patches:
+                p.start()
+            try:
+                with mock.patch.object(
+                    converge, "_agent",
+                    lambda f, c, first, t, fi: triggers.append((first, t)) or {"summary": "s", "next_steps": "n"},
+                ):
+                    result = converge.loop(h.f, h.ctx, "implement", "", 6, "implement")
+            finally:
+                for p in patches:
+                    p.stop()
+        self.assertEqual(result, "ok")
+        self.assertEqual(triggers, [(False, "unit gate failure")])
+
     def test_no_changes_after_gates_ran_stops(self):
         with tempfile.TemporaryDirectory() as d:
             h = Harness(d, [None])

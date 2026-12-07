@@ -164,7 +164,8 @@ class Factory:
         cfg = self.cfg
         st = state.load(rd) or RunState(owner, repo, number)
         if retry and st.stage in ("failed", "needs_human") and st.node:
-            st.stage = state.last_checkpoint(st)
+            st.advance(state.last_checkpoint(st), RESUMED_BY_USER)
+            st.gates = []
             st.claimed = False
             self._log(st, f"retry from node {st.node}")
         if st.stage in state.TERMINAL and not fresh:
@@ -532,6 +533,14 @@ class Factory:
         if (ctx.rd / "stop-requested").exists():
             raise Stop("needs_human", STOPPED_BY_USER)
 
+    def refresh_usage(self) -> None:
+        snap = usage.load_snapshot(self.cfg.workdir)
+        if snap is not None and usage.age_minutes(snap, self.now()) < self.cfg.limits.usage_probe_minutes:
+            return
+        fresh = usage.probe(self.cfg.agent.claude_bin, self.cfg.workdir, log=self._log_plain)
+        if fresh:
+            usage.save_snapshot(self.cfg.workdir, fresh)
+
     def usage_gate(self) -> usage.Gate:
         limits = self.cfg.limits
         snap = usage.load_snapshot(self.cfg.workdir)
@@ -598,6 +607,8 @@ class Factory:
                 on_result(ref, result)
             return result
 
+        if refs:
+            self.refresh_usage()
         groups: dict[tuple[str, str], list[tuple[str, str, int]]] = {}
         for ref in refs:
             groups.setdefault((ref[0], ref[1]), []).append(ref)
@@ -863,11 +874,8 @@ class Factory:
                 self._retry_by_label()
                 refs = self._tagged_refs()
                 limits = self.cfg.limits
-                snap = usage.load_snapshot(self.cfg.workdir)
-                if refs and (snap is None or usage.age_minutes(snap, self.now()) >= limits.usage_probe_minutes):
-                    fresh = usage.probe(self.cfg.agent.claude_bin, self.cfg.workdir, log=self._log_plain)
-                    if fresh:
-                        usage.save_snapshot(self.cfg.workdir, fresh)
+                if refs:
+                    self.refresh_usage()
                 gate = self.usage_gate()
                 if gate.status == "paused" and self._approve_by_label():
                     gate = self.usage_gate()

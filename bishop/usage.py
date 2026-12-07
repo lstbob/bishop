@@ -32,6 +32,10 @@ class Snapshot:
     def highest(self) -> Window | None:
         return max(self.windows, key=lambda w: w.utilization, default=None)
 
+    def current(self, now: datetime) -> Snapshot:
+        live = [w for w in self.windows if not w.resets_at or w.resets_at > now.timestamp()]
+        return Snapshot(self.at, live)
+
 
 @dataclass
 class Gate:
@@ -187,7 +191,7 @@ def _evaluate(
     data = read_pause(workdir)
     previous = str(data.get("status", ""))
     approved = _parse_time(data.get("approved_until", ""))
-    top = snap.highest() if snap else None
+    top = snap.current(now).highest() if snap else None
     window, utilization, resets_at = "", 0.0, 0
     if data.get("manual"):
         status, reason = "paused", "paused by the user"

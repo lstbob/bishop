@@ -45,3 +45,16 @@ class CiNoChecksTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CiFixStaleTests(unittest.TestCase):
+    def test_failed_checks_older_than_the_resume_do_not_call_the_agent(self):
+        f, ctx = setup([])
+        ctx.st.advance("pr_open")
+        ctx.st.advance("pr_open", ci.state.RESUMED_BY_USER)
+        checks = [{"bucket": "fail", "completedAt": "2020-01-01T00:00:00Z", "name": "e2e"}]
+        with mock.patch.object(ci.gh, "pr_checks", return_value=checks), \
+                mock.patch.object(ci.converge, "loop") as loop:
+            self.assertEqual(ci.fix(f, ctx), "ok")
+        loop.assert_not_called()
+        self.assertEqual(ctx.st.ci_round, 0)
