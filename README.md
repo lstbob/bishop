@@ -347,8 +347,9 @@ With the factory setting `publish_state = true` (set in `cloud/config.toml`), bi
 
 Add these secrets to the `lstbob/bishop` repository:
 
-1. `BISHOP_GH_TOKEN`: a token with repo and workflow scopes on the target repositories. bishop also uses this token for GitHub Packages.
-2. `CLAUDE_CODE_OAUTH_TOKEN`: the token from `claude setup-token`.
+1. `BISHOP_GH_TOKEN`: a token with repo and workflow scopes on the target repositories. bishop uses it for git, PRs and labels. Agents and gates do not get it.
+2. `BISHOP_PACKAGES_TOKEN`: a personal access token (classic) with only the scope `read:packages`. bishop gives it to agents and gates as `GITHUB_PACKAGES_TOKEN`, for `dotnet restore` and the Docker builds. Do not give it more scopes, because agents can read it.
+3. `CLAUDE_CODE_OAUTH_TOKEN`: the token from `claude setup-token`.
 
 The factory setting `executor` decides which watcher runs an issue:
 
