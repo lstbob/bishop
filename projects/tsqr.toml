@@ -84,6 +84,7 @@ commit = true
 [project.e2e]
 repo = ""
 features_dir = "tests/TSQR.{sln_name}.E2E/Features"
+feature_tag = "@e2e"
 hint = "Reqnroll (Gherkin) e2e project in this repo at tests/TSQR.{sln_name}.E2E. API steps call the gateway with HttpClient or Playwright APIRequestContext. If the project does not exist, create it from tsqr-deploy/e2e/templates/dotnet (copy, rename, add to the solution). Tags: @api and @REQ-n. Run with dotnet test --filter Category=e2e."
 needs_repos = [
   "tsqr-deploy", "tsqr-autheo", "tsqr-identity", "tsqr-tool-lib", "tsqr-support",

@@ -98,6 +98,9 @@ class Ctx:
     def features_root(self) -> Path:
         if self.e2e_configured:
             return (self.e2e_wt or self.wt) / self.e2e.features_dir
+        return self.spec_features_root()
+
+    def spec_features_root(self) -> Path:
         if self.project.spec.commit:
             return self.wt / self.spec_dir() / "features"
         return self.rd / "spec" / "features"

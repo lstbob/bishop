@@ -15,11 +15,32 @@ def write_spec(ctx) -> None:
         target = ctx.wt / ctx.spec_dir()
         target.mkdir(parents=True, exist_ok=True)
         (target / "requirements.md").write_text(text)
-    root = ctx.features_root()
     for feature in features:
+        content = feature["content"].rstrip() + "\n"
+        if ctx.e2e_configured and not _runs_on_a_system(content):
+            root = ctx.spec_features_root()
+        else:
+            root = ctx.features_root()
+            if ctx.e2e_configured:
+                content = _with_feature_tag(content, ctx.e2e.feature_tag)
         path = root / feature["path"]
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(feature["content"].rstrip() + "\n")
+        path.write_text(content)
+
+
+def _runs_on_a_system(content: str) -> bool:
+    parsed = speclint.parse_gherkin(content)
+    return any(lv in ("api", "ui") for sc in parsed.scenarios for lv in speclint.scenario_level_tags(sc))
+
+
+def _with_feature_tag(content: str, tag: str) -> str:
+    if not tag or tag in speclint.parse_gherkin(content).tags:
+        return content
+    lines = content.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("Feature:"):
+            return "".join(lines[:i]) + tag + "\n" + "".join(lines[i:])
+    return content
 
 
 def run(f, ctx) -> str:
