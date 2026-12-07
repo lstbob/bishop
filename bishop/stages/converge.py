@@ -68,6 +68,17 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
     last_sig = ""
     last_gate = ""
     last_failed: dict | None = None
+    if kind == "implement" and st.impl and not st.gates:
+        entries, failed = gate_stage.gate_pass(f, ctx)
+        st.gates = entries
+        state.save(st, ctx.rd)
+        if failed is None:
+            f._log(st, "the gates pass on the resumed run; no agent call is necessary")
+            _commit(f, ctx, st.impl.get("commit_subject", f"Implement #{st.number}"), st.impl.get("summary", ""))
+            return "ok"
+        last_sig = gates.signature(failed["gate"], failed["cmd"], failed["tail"], ctx.rd)
+        last_gate, last_failed = failed["gate"], failed
+        trigger, findings = f"{failed['gate']} gate failure", failure_findings(failed)
     for n in range(1, max_iter + 1):
         st.iteration += 1
         first = not st.impl
