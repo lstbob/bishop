@@ -124,7 +124,8 @@ class RunManyTests(unittest.TestCase):
             return RunState(owner, repo, number)
 
         refs = [("o", "a", 1), ("o", "b", 2), ("o", "a", 3)]
-        with mock.patch.object(factory, "run_issue", side_effect=run_issue):
+        with mock.patch.object(factory, "run_issue", side_effect=run_issue), \
+                mock.patch.object(factory, "refresh_usage"):
             results = factory.run_many(refs)
         self.assertLess(events.index(("end", "a", 1)), events.index(("start", "a", 3)))
         self.assertEqual([(r.owner, r.repo, r.number) for r in results], refs)

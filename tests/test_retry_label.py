@@ -131,3 +131,26 @@ class RetryLabelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunManyUsageRefreshTests(unittest.TestCase):
+    def run_many(self, d, snapshot_at):
+        f = make_factory(d, executor=None)
+        f.now = lambda: datetime(2026, 12, 6, 0, 30).astimezone()
+        if snapshot_at:
+            usage.save_snapshot(Path(d), usage.Snapshot(snapshot_at, [usage.Window("five_hour", 0.1, 0)]))
+        with mock.patch.object(usage, "probe", return_value=None) as probe, \
+                mock.patch.object(Factory, "run_issue", return_value=None):
+            f.run_many([("o", "r", 1)])
+        return probe
+
+    def test_an_old_snapshot_is_read_again_before_the_first_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            probe = self.run_many(d, "2026-12-05T21:33:00+00:00")
+        probe.assert_called_once()
+
+    def test_a_fresh_snapshot_is_not_read_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            now = datetime(2026, 12, 6, 0, 29).astimezone().isoformat(timespec="seconds")
+            probe = self.run_many(d, now)
+        probe.assert_not_called()
