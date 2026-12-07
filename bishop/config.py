@@ -151,6 +151,7 @@ class SpecCfg:
 class E2ECfg:
     repo: str = ""
     features_dir: str = "e2e/features"
+    feature_tag: str = ""
     hint: str = "Gherkin features; step definitions are next to them."
     needs_repos: list[str] = field(default_factory=list)
     up: list[str] = field(default_factory=list)
