@@ -21,6 +21,33 @@ API = """Feature: Policy through the API
 
 TAGGED_API = "@e2e\n" + API
 
+MIXED = """Feature: Loans
+  Only the holder can return an item.
+
+  Background:
+    Given the library is open
+
+  @unit @REQ-1
+  Scenario: A member cannot return another member's item
+    When member 8 returns the item of member 7
+    Then the return is rejected
+
+  # over HTTP
+  @api @REQ-1
+  Scenario: Return by a non-holder returns 403
+    When member 8 returns the item of member 7 over HTTP
+    Then the response status is 403
+
+  @unit @REQ-2
+  Scenario Outline: The holder returns the item
+    When member <id> returns the item
+    Then the item is available
+
+    Examples:
+      | id |
+      | 7  |
+"""
+
 
 class FakeCtx:
     def __init__(self, tmp, features, e2e_on=True, tag="@e2e"):
@@ -67,6 +94,24 @@ class WriteSpecTests(unittest.TestCase):
     def test_no_tag_is_added_when_none_is_configured(self):
         wt = self.write([{"path": "api.feature", "content": API}], tag="")
         self.assertEqual((wt / "tests/E2E/Features/api.feature").read_text(), API)
+
+    def test_a_mixed_feature_puts_the_system_scenarios_in_the_e2e_folder(self):
+        wt = self.write([{"path": "loans.feature", "content": MIXED}])
+        text = (wt / "tests/E2E/Features/loans.feature").read_text()
+        self.assertTrue(text.startswith("@e2e\nFeature: Loans\n  Only the holder can return an item."))
+        self.assertIn("Given the library is open", text)
+        self.assertIn("  # over HTTP\n  @api @REQ-1\n  Scenario: Return by a non-holder returns 403", text)
+        self.assertNotIn("@unit", text)
+
+    def test_a_mixed_feature_puts_the_other_scenarios_in_the_spec_folder(self):
+        wt = self.write([{"path": "loans.feature", "content": MIXED}])
+        text = (wt / "specs/24-policy/features/loans.feature").read_text()
+        self.assertTrue(text.startswith("Feature: Loans"))
+        self.assertIn("Given the library is open", text)
+        self.assertIn("Scenario: A member cannot return another member's item", text)
+        self.assertIn("      | 7  |\n", text)
+        self.assertNotIn("@api", text)
+        self.assertNotIn("@e2e", text)
 
     def test_without_an_e2e_suite_every_feature_goes_to_the_spec_folder_unchanged(self):
         wt = self.write([{"path": "api.feature", "content": API}], e2e_on=False)
