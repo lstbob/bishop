@@ -1,6 +1,8 @@
 """Spec lint node; writes the spec files when the lint passes."""
 from __future__ import annotations
 
+import re
+
 from bishop import speclint
 from bishop.graph import Stop
 
@@ -17,20 +19,50 @@ def write_spec(ctx) -> None:
         (target / "requirements.md").write_text(text)
     for feature in features:
         content = feature["content"].rstrip() + "\n"
-        if ctx.e2e_configured and not _runs_on_a_system(content):
-            root = ctx.spec_features_root()
-        else:
-            root = ctx.features_root()
-            if ctx.e2e_configured:
-                content = _with_feature_tag(content, ctx.e2e.feature_tag)
-        path = root / feature["path"]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
+        if not ctx.e2e_configured:
+            _write(ctx.features_root() / feature["path"], content)
+            continue
+        system, other = _split_by_level(content)
+        if other:
+            _write(ctx.spec_features_root() / feature["path"], other)
+        if system:
+            _write(ctx.features_root() / feature["path"], _with_feature_tag(system, ctx.e2e.feature_tag))
 
 
-def _runs_on_a_system(content: str) -> bool:
+def _write(path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content)
+
+
+_SCENARIO = re.compile(r"^\s*Scenario( Outline| Template)?:")
+
+
+def _runs_on_a_system(scenario) -> bool:
+    return any(lv in ("api", "ui") for lv in speclint.scenario_level_tags(scenario))
+
+
+def _split_by_level(content: str) -> tuple[str, str]:
     parsed = speclint.parse_gherkin(content)
-    return any(lv in ("api", "ui") for sc in parsed.scenarios for lv in speclint.scenario_level_tags(sc))
+    on_system = [_runs_on_a_system(sc) for sc in parsed.scenarios]
+    if not any(on_system):
+        return "", content
+    if all(on_system):
+        return content, ""
+    lines = content.splitlines(keepends=True)
+    starts = []
+    for i, line in enumerate(lines):
+        if _SCENARIO.match(line):
+            start = i
+            while start > 0 and lines[start - 1].lstrip().startswith(("@", "#")):
+                start -= 1
+            starts.append(start)
+    if len(starts) != len(on_system) or any(l.lstrip().startswith("Rule:") for l in lines):
+        return content, ""
+    head = "".join(lines[:starts[0]])
+    blocks = ["".join(lines[a:b]) for a, b in zip(starts, starts[1:] + [len(lines)])]
+    system = head + "".join(b for b, s in zip(blocks, on_system) if s)
+    other = head + "".join(b for b, s in zip(blocks, on_system) if not s)
+    return system.rstrip() + "\n", other.rstrip() + "\n"
 
 
 def _with_feature_tag(content: str, tag: str) -> str:
