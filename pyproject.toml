@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bishop"
-version = "0.7.26"
+version = "0.7.27"
 description = "Local software factory: GitHub issue to reviewed, auto-fixed pull request with Claude Code."
 requires-python = ">=3.11"
 dependencies = []
