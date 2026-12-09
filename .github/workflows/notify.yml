@@ -26,4 +26,8 @@ jobs:
           done
           args=(--title "$TITLE" --label "$LABELS")
           [ -n "$ASSIGNEE" ] && args+=(--assignee "$ASSIGNEE")
-          printf '%s\n' "$BODY" | gh issue create -R "$GITHUB_REPOSITORY" "${args[@]}" --body-file -
+          url=$(printf '%s\n' "$BODY" | gh issue create -R "$GITHUB_REPOSITORY" "${args[@]}" --body-file -)
+          echo "$url"
+          case ",$LABELS," in
+            *,done,*) gh issue close "$url" -R "$GITHUB_REPOSITORY" --reason completed >/dev/null ;;
+          esac
