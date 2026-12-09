@@ -33,8 +33,8 @@ Square nodes are scripts. Round nodes call a model. The hexagon is the optional 
 
 | Node | Kind | What it does |
 | --- | --- | --- |
-| triage | script | Skips closed, blocked, duplicate and too-large issues before any model call. |
-| workspace | script | Makes its own clone and a git worktree under `~/.bishop`. Picks the branch name and the base branch from the git flow. Adds the context repos and the separate e2e repo, if any. |
+| triage | script | Skips closed, blocked, duplicate and too-large issues before any model call. When a run resumes, bishop checks "blocked by" and "depends on" again and waits while a blocker is open. |
+| workspace | script | Makes its own clone and a git worktree under `~/.bishop`. Picks the branch name and the base branch from the git flow. Adds the context repos and the separate e2e repo, if any. When a run starts or resumes, takes new commits from `origin/<branch>` and merges the base branch (not at ci, ci_fix, sync or finish). |
 | context | script | Checks that the paths and symbols in the issue exist. Lists the test layout and the files. |
 | spec | model | Writes EARS requirements, Gherkin scenarios, the plan, the test strategy and the complexity. Opus specifies again when the issue is complex. |
 | spec_lint | script | Checks the EARS syntax, the Gherkin structure (Given, When, Then) and the traceability. A bug must be a behaviour change. Sends errors back to the spec node. |
@@ -47,7 +47,7 @@ Square nodes are scripts. Round nodes call a model. The hexagon is the optional 
 | pr | script | Opens one PR per changed repo, with the requirements, the traceability and the gates. |
 | ci / ci_fix | script / model | Waits for continuous integration (CI). Runs two converge passes on a failure. |
 | sync | model + script | Merges the base branch into the PR branch when it moved. A fix agent resolves conflicts. The gates run again, bishop pushes, and CI runs again. Stops after `max_sync_rounds` (3). |
-| finish | script | Merges the PRs when `auto_merge` is on and no file matches `review_paths`; otherwise marks them ready and sets `bishop:ready`. With `auto_release`, releases `develop` into `main` after the checks of the release PR pass. |
+| finish | script | Merges the PRs when `auto_merge` is on and no file matches `review_paths`; otherwise marks them ready and sets `bishop:ready`. With `auto_release`, releases `develop` into `main` after the checks of the release PR pass. After a merge, the other runs of the same repo that wait for a merge go back to sync. |
 
 ## Verify left
 
@@ -404,6 +404,10 @@ The same lists protect two labels and one comment. bishop acts on the labels `bi
 | `bishop:local` | Run this issue only on the local bishop watcher. |
 | `bishop:retry` | Run a failed or stopped issue again from its last step. bishop removes the label. |
 | `bishop:improve` | bishop opened this issue or PR to stop a repeated failure. A person merges it. |
+
+## Decision log
+
+The architecture decision records (ADR) and the known issues are in [docs/adr](docs/adr/README.md).
 
 ## Design sources
 
