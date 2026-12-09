@@ -194,6 +194,8 @@ class Factory:
             self.check_trust(ctx)
             if st.stage not in ("new", "waiting") or st.node not in ("", "triage", None):
                 self.claim(ctx)
+            if st.branch:
+                stages.workspace.adopt_remote_commits(self, ctx)
             stages.default_graph(project).run(
                 self, ctx, st.node or None, "specified" if spec_only else until,
                 on_step=lambda: self.publish_state(st),

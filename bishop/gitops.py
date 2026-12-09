@@ -97,6 +97,22 @@ def push(wt: Path, branch: str) -> None:
     shell.run(["git", "-C", str(wt), "push", "-u", "origin", branch])
 
 
+def adopt_remote(wt: Path, branch: str) -> str:
+    """Take new commits from origin/<branch> into the worktree: none, updated or conflict."""
+    if shell.run(["git", "-C", str(wt), "fetch", "origin", branch], check=False).returncode != 0:
+        return "none"
+    remote = f"origin/{branch}"
+    git = lambda *args: shell.run(["git", "-C", str(wt), *args], check=False)
+    if git("merge-base", "--is-ancestor", remote, "HEAD").returncode == 0:
+        return "none"
+    if git("merge-base", "--is-ancestor", "HEAD", remote).returncode == 0:
+        return "updated" if git("merge", "--ff-only", remote).returncode == 0 else "conflict"
+    if git("merge", "--no-edit", remote).returncode == 0:
+        return "updated"
+    git("merge", "--abort")
+    return "conflict"
+
+
 def diff_vs_base(wt: Path, base: str) -> str:
     return shell.run(["git", "-C", str(wt), "diff", f"origin/{base}...HEAD"]).stdout
 
