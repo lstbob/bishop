@@ -35,20 +35,25 @@ def run(f, ctx) -> str:
             st.e2e_branch = branching.companion_branch(e2e_plan.kind, st.repo, st.number, slug)
             st.e2e_base = e2e_plan.base
         gitops.add_worktree(e2e_mirror, ctx.e2e_wt, st.e2e_branch, ctx.base_for(ctx.e2e_repo))
-    for name in project.context_repos:
-        if name in (st.repo, ctx.e2e_repo):
-            continue
-        m = gitops.ensure_mirror(cfg.workdir, st.owner, name)
-        gitops.add_detached(
-            m, ctx.rd / name,
-            branching.read_branch(project, gitops.remote_branch_exists(m, project.develop_branch)),
-        )
+    refresh_context(f, ctx)
     for file in project.context_files:
         src = Path(file)
         if src.exists():
             shutil.copy2(src, ctx.rd / src.name)
     state.save(st, ctx.rd)
     return "ok"
+
+
+def refresh_context(f, ctx) -> None:
+    st, project = ctx.st, ctx.project
+    for name in project.context_repos:
+        if name in (st.repo, ctx.e2e_repo):
+            continue
+        m = gitops.ensure_mirror(f.cfg.workdir, st.owner, name)
+        gitops.add_detached(
+            m, ctx.rd / name,
+            branching.read_branch(project, gitops.remote_branch_exists(m, project.develop_branch)),
+        )
 
 
 def adopt_remote_commits(f, ctx) -> None:
