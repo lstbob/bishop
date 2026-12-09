@@ -46,7 +46,7 @@ import { RunGraph } from './run-graph';
         <table>
           <thead>
             <tr>
-              <th></th><th>Ref</th><th>Title</th><th>State</th><th>Node</th><th>PR</th><th>Review / CI</th><th>Cost</th><th>Started</th><th>Updated</th>
+              <th></th><th>Ref</th><th>Title</th><th>State</th><th>Node</th><th>PR</th><th>Review / CI</th><th>Cost</th><th>Started</th><th>Finished</th><th>Updated</th>
             </tr>
           </thead>
           <tbody>
@@ -70,10 +70,11 @@ import { RunGraph } from './run-graph';
                 <td>@if (i.run; as r) { {{ r.reviewRound }} / {{ r.ciRound }} }</td>
                 <td>@if (i.run; as r) { \${{ r.costUsd | number: '1.2-2' }} }</td>
                 <td>{{ i.run?.startedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
+                <td>{{ i.run?.finishedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
                 <td>{{ i.run?.updatedAt ?? i.updatedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
               </tr>
               @if (isOpen(i.ref)) {
-                <tr class="graph-row"><td colspan="10">
+                <tr class="graph-row"><td colspan="11">
                   @if (i.run; as r) {
                     <app-run-graph [run]="r" [graph]="data().graph" />
                   } @else {
