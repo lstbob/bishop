@@ -14,7 +14,7 @@ from bishop.state import RunState
 def make_factory(workdir, auto_release=True):
     project = SimpleNamespace(branching="gitflow", develop_branch="develop", default_branch="main", no_checks_repos=[])
     cfg = SimpleNamespace(
-        workdir=Path(workdir), auto_release=auto_release, limits=Limits(), notify=Notify(),
+        workdir=Path(workdir), auto_release=auto_release, limits=Limits(), notify=Notify(), trigger_label="bishop",
         project_for=lambda owner, repo: project,
     )
     logs = []
@@ -38,6 +38,11 @@ def load_run(workdir, number):
 
 
 class CheckAwaitingTests(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(followup.siblings, "gh")
+        self.siblings_gh = patcher.start()
+        self.addCleanup(patcher.stop)
+
     def patched(self):
         return (
             mock.patch.object(followup, "gh"),
@@ -139,7 +144,7 @@ class CheckAwaitingTests(unittest.TestCase):
     def test_pr_state_error_does_not_stop_the_next_run(self):
         with tempfile.TemporaryDirectory() as d:
             f, logs = make_factory(d)
-            save_run(d, 7)
+            save_run(d, 7, prs={"other": 107})
             save_run(d, 8)
             p_gh, p_rel, p_mirror, p_send = self.patched()
 
@@ -156,6 +161,22 @@ class CheckAwaitingTests(unittest.TestCase):
             self.assertTrue(load_run(d, 7).awaiting_merge)
             self.assertFalse(load_run(d, 8).awaiting_merge)
             self.assertEqual(gh.close_issue.call_args.args[:3], ("o", "r", 8))
+
+    def test_a_merge_sends_a_waiting_run_of_the_same_repo_back_to_sync(self):
+        with tempfile.TemporaryDirectory() as d:
+            f, _ = make_factory(d)
+            save_run(d, 7)
+            save_run(d, 8)
+            p_gh, p_rel, p_mirror, p_send = self.patched()
+            with p_gh as gh, p_rel as rel, p_mirror, p_send:
+                gh.pr_state.side_effect = lambda owner, repo, pr: "MERGED" if pr == 108 else "OPEN"
+                rel.return_value = ""
+                followup.check_awaiting(f)
+            waiting = load_run(d, 7)
+            self.assertFalse(waiting.awaiting_merge)
+            self.assertEqual((waiting.stage, waiting.node), ("ci_passed", "sync"))
+            self.assertEqual(waiting.history[-1]["note"], "the base branch moved: o/r#8 was merged")
+            self.siblings_gh.edit_labels.assert_called_once_with("o", "r", 7, ["bishop"], ["bishop:ready"])
 
     def test_runs_that_do_not_wait_are_skipped(self):
         with tempfile.TemporaryDirectory() as d:

@@ -1,7 +1,7 @@
 """Finish node."""
 from __future__ import annotations
 
-from bishop import gh, gitops, globs, release, state
+from bishop import gh, gitops, globs, release, siblings, state
 from bishop.graph import Stop
 
 
@@ -90,8 +90,17 @@ def run(f, ctx) -> str:
     st.advance("done")
     state.save(st, ctx.rd)
     f._log(st, "done: " + ", ".join(f"{r}#{n}" for r, n in st.prs.items()))
+    if merge:
+        _after_merge(f, st)
     _notify(f, ctx, merge, held, released)
     return "ok"
+
+
+def _after_merge(f, st) -> None:
+    try:
+        siblings.after_merge(f, st)
+    except Exception as exc:
+        f._log(st, f"the check of the other runs failed: {exc}")
 
 
 def _notify(f, ctx, merge: bool, held: list[str], released: dict[str, str]) -> None:

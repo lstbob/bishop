@@ -6,6 +6,9 @@ from pathlib import Path
 
 from bishop import branching, gitops, shell, state
 from bishop.graph import Stop
+from bishop.stages import sync
+
+SYNC_NODES = {"ci", "ci_fix", "sync", "finish"}
 
 
 def run(f, ctx) -> str:
@@ -50,7 +53,7 @@ def run(f, ctx) -> str:
 
 def adopt_remote_commits(f, ctx) -> None:
     st = ctx.st
-    adopted = []
+    adopted, merged = [], []
     for repo, wt in ctx.writable().items():
         if not wt.exists():
             continue
@@ -62,7 +65,11 @@ def adopt_remote_commits(f, ctx) -> None:
             adopted.append(repo)
             if repo in st.tests_commit:
                 st.tests_commit[repo] = shell.run(["git", "-C", str(wt), "rev-parse", "HEAD"]).stdout.strip()
+        if st.node not in SYNC_NODES and sync.base_moved(ctx, repo, wt):
+            sync.merge_base(f, ctx, repo, wt)
+            merged.append(repo)
     if adopted:
-        st.gates = []
         f._log(st, "took the new commits from the remote branch into " + ", ".join(adopted))
+    if adopted or merged:
+        st.gates = []
         state.save(st, ctx.rd)

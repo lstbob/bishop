@@ -93,6 +93,7 @@ class AdoptRemoteCommitsTests(unittest.TestCase):
         st.tests_commit = {"r": "old"}
         return SimpleNamespace(
             st=st, rd=Path(d), writable=lambda: {"r": env.wt}, branch_for=lambda repo: "feat",
+            base_for=lambda repo: "feat",
         )
 
     def test_new_commits_clear_the_gates_and_move_the_tests_commit(self):
