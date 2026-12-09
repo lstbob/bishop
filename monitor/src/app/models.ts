@@ -35,10 +35,12 @@ export interface RunView {
   ciUrl: string | null;
   heldFiles: string[];
   prs: { repo: string; number: number; url: string }[];
+  startedAt: string | null;
   updatedAt: string | null;
   resumeAfter: string | null;
   issueUrl: string;
   nodes: Record<string, NodeState>;
+  source?: 'local' | 'cloud';
 }
 
 export interface Watcher {

@@ -1,5 +1,5 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
-import { DecimalPipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { LocalService } from './data.service';
 import { RunView, StageGraph } from './models';
 import { RunGraph } from './run-graph';
@@ -10,7 +10,7 @@ const GROUPS = ['Working', 'Needs human', 'Ready to merge', 'Failed', 'Waiting',
 
 @Component({
   selector: 'app-runs-table',
-  imports: [DecimalPipe, RunGraph],
+  imports: [DatePipe, DecimalPipe, RunGraph],
   template: `
     @for (g of groups(); track g.name) {
       <h3>{{ g.name }} <span class="count">{{ g.runs.length }}</span></h3>
@@ -19,7 +19,7 @@ const GROUPS = ['Working', 'Needs human', 'Ready to merge', 'Failed', 'Waiting',
           <thead>
             <tr>
               <th></th><th>Ref</th><th>Stage</th><th>Node</th><th>PR</th><th>CI</th><th>Review / CI</th>
-              <th>Cost</th><th>Last note</th><th>Updated</th><th>Action</th>
+              <th>Cost</th><th>Last note</th><th>Started</th><th>Updated</th><th>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -28,7 +28,10 @@ const GROUPS = ['Working', 'Needs human', 'Ready to merge', 'Failed', 'Waiting',
                 <td>
                   <button type="button" class="expand" [attr.aria-expanded]="isOpen(r.ref)" [attr.aria-label]="(isOpen(r.ref) ? 'Hide stages of ' : 'Show stages of ') + r.ref" (click)="toggle(r.ref)">{{ isOpen(r.ref) ? '▾' : '▸' }}</button>
                 </td>
-                <td><a [href]="r.issueUrl" target="_blank" rel="noopener">{{ r.ref }}</a></td>
+                <td>
+                  <a [href]="r.issueUrl" target="_blank" rel="noopener">{{ r.ref }}</a>
+                  @if (r.source === 'cloud') { <span class="chip">cloud</span> }
+                </td>
                 <td>{{ r.stage }}</td>
                 <td>{{ r.node }}</td>
                 <td>
@@ -42,7 +45,8 @@ const GROUPS = ['Working', 'Needs human', 'Ready to merge', 'Failed', 'Waiting',
                 <td>{{ r.reviewRound }} / {{ r.ciRound }}</td>
                 <td>\${{ r.costUsd | number: '1.2-2' }}</td>
                 <td class="note" [title]="r.stopText || r.lastNote || ''">{{ r.lastNote }}</td>
-                <td>{{ r.updatedAt }}</td>
+                <td>{{ r.startedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
+                <td>{{ r.updatedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
                 <td>
                   @if (stoppable(r)) {
                     <button type="button" [disabled]="svc.busy()" [attr.aria-label]="'Stop ' + r.ref" (click)="stop(r)">Stop</button>
@@ -53,7 +57,7 @@ const GROUPS = ['Working', 'Needs human', 'Ready to merge', 'Failed', 'Waiting',
                 </td>
               </tr>
               @if (isOpen(r.ref)) {
-                <tr class="graph-row"><td colspan="11"><app-run-graph [run]="r" [graph]="graph()" /></td></tr>
+                <tr class="graph-row"><td colspan="12"><app-run-graph [run]="r" [graph]="graph()" /></td></tr>
               }
             }
           </tbody>
