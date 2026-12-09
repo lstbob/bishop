@@ -4,7 +4,8 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from bishop import branching, gitops, state
+from bishop import branching, gitops, shell, state
+from bishop.graph import Stop
 
 
 def run(f, ctx) -> str:
@@ -45,3 +46,23 @@ def run(f, ctx) -> str:
             shutil.copy2(src, ctx.rd / src.name)
     state.save(st, ctx.rd)
     return "ok"
+
+
+def adopt_remote_commits(f, ctx) -> None:
+    st = ctx.st
+    adopted = []
+    for repo, wt in ctx.writable().items():
+        if not wt.exists():
+            continue
+        branch = ctx.branch_for(repo)
+        result = gitops.adopt_remote(wt, branch)
+        if result == "conflict":
+            raise Stop("needs_human", f"the commits on origin/{branch} conflict with the run in {repo}")
+        if result == "updated":
+            adopted.append(repo)
+            if repo in st.tests_commit:
+                st.tests_commit[repo] = shell.run(["git", "-C", str(wt), "rev-parse", "HEAD"]).stdout.strip()
+    if adopted:
+        st.gates = []
+        f._log(st, "took the new commits from the remote branch into " + ", ".join(adopted))
+        state.save(st, ctx.rd)
