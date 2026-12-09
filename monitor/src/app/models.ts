@@ -36,6 +36,7 @@ export interface RunView {
   heldFiles: string[];
   prs: { repo: string; number: number; url: string }[];
   startedAt: string | null;
+  finishedAt: string | null;
   updatedAt: string | null;
   resumeAfter: string | null;
   issueUrl: string;

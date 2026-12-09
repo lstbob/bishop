@@ -19,7 +19,7 @@ const GROUPS = ['Working', 'Needs human', 'Ready to merge', 'Failed', 'Waiting',
           <thead>
             <tr>
               <th></th><th>Ref</th><th>Stage</th><th>Node</th><th>PR</th><th>CI</th><th>Review / CI</th>
-              <th>Cost</th><th>Last note</th><th>Started</th><th>Updated</th><th>Action</th>
+              <th>Cost</th><th>Last note</th><th>Started</th><th>Finished</th><th>Updated</th><th>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -46,6 +46,7 @@ const GROUPS = ['Working', 'Needs human', 'Ready to merge', 'Failed', 'Waiting',
                 <td>\${{ r.costUsd | number: '1.2-2' }}</td>
                 <td class="note" [title]="r.stopText || r.lastNote || ''">{{ r.lastNote }}</td>
                 <td>{{ r.startedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
+                <td>{{ r.finishedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
                 <td>{{ r.updatedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
                 <td>
                   @if (stoppable(r)) {
@@ -57,7 +58,7 @@ const GROUPS = ['Working', 'Needs human', 'Ready to merge', 'Failed', 'Waiting',
                 </td>
               </tr>
               @if (isOpen(r.ref)) {
-                <tr class="graph-row"><td colspan="12"><app-run-graph [run]="r" [graph]="graph()" /></td></tr>
+                <tr class="graph-row"><td colspan="13"><app-run-graph [run]="r" [graph]="graph()" /></td></tr>
               }
             }
           </tbody>

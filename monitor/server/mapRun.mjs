@@ -56,6 +56,12 @@ export function nodeStates(state, now = new Date()) {
   return states;
 }
 
+function finishedAt(state, history) {
+  if (!DONE_STAGES.has(state.stage)) return null;
+  const done = history.filter((h) => h && h.at && DONE_STAGES.has(h.stage));
+  return done.length ? done[done.length - 1].at : (history[history.length - 1]?.at ?? null);
+}
+
 export function mapRun(state, now = new Date()) {
   const history = Array.isArray(state.history) ? state.history : [];
   const withNote = history.filter((h) => h && h.note);
@@ -88,6 +94,7 @@ export function mapRun(state, now = new Date()) {
       url: `https://github.com/${owner}/${prRepo}/pull/${prNumber}`,
     })),
     startedAt: state.started_at ?? null,
+    finishedAt: finishedAt(state, history),
     updatedAt: last?.at ?? state.started_at ?? null,
     resumeAfter: state.resume_after ?? null,
     issueUrl: `https://github.com/${owner}/${repo}/issues/${number}`,

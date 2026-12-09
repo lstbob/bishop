@@ -188,3 +188,13 @@ test('sortRuns orders by the real time, not by the text of the time', () => {
   ];
   assert.deepEqual(sortRuns(runs).map((r) => r.ref), ['newer', 'older']);
 });
+
+test('mapRun sets finishedAt to the time the run reached a done stage', () => {
+  const done = {
+    ...sample,
+    stage: 'done',
+    history: [...sample.history, { at: '2026-11-01T13:00:00Z', stage: 'done', note: 'after ci' }, { at: '2026-11-01T13:05:00Z', label: 'x' }],
+  };
+  assert.equal(mapRun(done).finishedAt, '2026-11-01T13:00:00Z');
+  assert.equal(mapRun(sample).finishedAt, null);
+});
