@@ -125,16 +125,66 @@ class ConvergeTest(unittest.TestCase):
         self.assertEqual(result, "ok")
         self.assertEqual(triggers, [(False, "unit gate failure")])
 
-    def test_no_changes_after_gates_ran_stops(self):
+    def test_resumed_run_with_old_gate_results_runs_the_gates_again(self):
         with tempfile.TemporaryDirectory() as d:
             h = Harness(d, [None])
-            h.hashes = lambda ctx: "same"
+            h.ctx.st.impl = {"status": "done", "commit_subject": "Do it"}
+            h.ctx.st.tests_commit = {"r": "abc"}
+            h.ctx.st.gates = [entry(gate="e2e-api")]
+            calls = []
+            patches = h.patches()
+            for p in patches:
+                p.start()
+            try:
+                with mock.patch.object(converge, "_agent", lambda *a: calls.append(a) or {}):
+                    result = converge.loop(h.f, h.ctx, "implement", "", 6, "implement")
+            finally:
+                for p in patches:
+                    p.stop()
+        self.assertEqual(result, "ok")
+        self.assertEqual(calls, [])
+        self.assertEqual(h.results, [])
+
+    def test_resumed_run_with_old_failing_gate_results_sends_the_new_failure_to_the_agent(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Harness(d, [entry(gate="e2e-api", tail="still broken"), None])
             h.ctx.st.impl = {"status": "done"}
+            h.ctx.st.gates = [entry(gate="e2e-api")]
+            triggers = []
+            patches = h.patches()
+            for p in patches:
+                p.start()
+            try:
+                with mock.patch.object(
+                    converge, "_agent",
+                    lambda f, c, first, t, fi: triggers.append((first, t)) or {"summary": "s", "next_steps": "n"},
+                ):
+                    result = converge.loop(h.f, h.ctx, "implement", "", 6, "implement")
+            finally:
+                for p in patches:
+                    p.stop()
+        self.assertEqual(result, "ok")
+        self.assertEqual(triggers, [(False, "e2e-api gate failure")])
+
+    def test_first_implement_without_changes_stops(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Harness(d, [])
+            h.hashes = lambda ctx: "same"
             h.ctx.st.tests_commit = {"r": "abc"}
             h.ctx.st.gates = [entry()]
             with self.assertRaises(Stop) as caught:
                 h.run()
         self.assertEqual(caught.exception.reason, "implement produced no changes")
+
+    def test_fix_without_changes_and_without_a_gate_failure_stops(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Harness(d, [])
+            h.hashes = lambda ctx: "same"
+            h.ctx.st.impl = {"status": "done"}
+            h.ctx.st.gates = [entry()]
+            with self.assertRaises(Stop) as caught:
+                h.run(kind="ci")
+        self.assertEqual(caught.exception.reason, "the fix produced no changes")
 
     def test_review_commit_subject(self):
         with tempfile.TemporaryDirectory() as d:

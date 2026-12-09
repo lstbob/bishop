@@ -68,7 +68,7 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
     last_sig = ""
     last_gate = ""
     last_failed: dict | None = None
-    if kind == "implement" and st.impl and not st.gates:
+    if kind == "implement" and st.impl:
         entries, failed = gate_stage.gate_pass(f, ctx)
         st.gates = entries
         state.save(st, ctx.rd)
@@ -97,7 +97,8 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
                 st.detail = failure_findings(last_failed)
             raise Stop(
                 "needs_human",
-                f"{last_gate} gate: the fix made no progress" if last_gate else "implement produced no changes",
+                f"{last_gate} gate: the fix made no progress" if last_gate
+                else "implement produced no changes" if first else "the fix produced no changes",
             )
         reverted = tests_first.tamper_step(f, ctx, data)
         if reverted:
