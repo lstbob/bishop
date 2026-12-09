@@ -1,7 +1,7 @@
 """Follow-up for runs that wait for a person to merge their PRs."""
 from __future__ import annotations
 
-from bishop import gh, gitops, notify, release, state
+from bishop import gh, gitops, notify, release, siblings, state
 from bishop.state import RunState
 
 
@@ -84,6 +84,10 @@ def _check_one(factory, st: RunState) -> None:
     st.held_files = []
     state.save(st, rd)
     factory._log_plain(f"follow-up {ref}: {why}")
+    try:
+        siblings.after_merge(factory, st)
+    except Exception as exc:
+        factory._log_plain(f"follow-up {ref}: the check of the other runs failed: {exc}")
     _send(factory, st, "done", notify.stop_title(ref, "done", why), why, notify.next_step("done", ref))
 
 

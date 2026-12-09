@@ -21,41 +21,54 @@ def _has_markers(path: Path) -> bool:
     return False
 
 
+def base_moved(ctx, repo: str, wt: Path) -> bool:
+    base = ctx.base_for(repo)
+    shell.run(["git", "-C", str(wt), "fetch", "origin", base])
+    return _git(wt, "merge-base", "--is-ancestor", f"origin/{base}", "HEAD").returncode != 0
+
+
+def merge_base(f, ctx, repo: str, wt: Path) -> None:
+    st = ctx.st
+    base = ctx.base_for(repo)
+    f._log(st, f"merging origin/{base} into {repo}")
+    proc = _git(wt, "merge", "--no-edit", f"origin/{base}")
+    if proc.returncode != 0:
+        conflicts = [
+            c for c in _git(wt, "diff", "--name-only", "--diff-filter=U").stdout.splitlines() if c
+        ]
+        if not conflicts:
+            raise Stop(
+                "needs_human",
+                f"the merge of origin/{base} failed in {repo}: "
+                + shell.tail((proc.stdout or "") + (proc.stderr or ""), 5),
+            )
+        data = f.call(
+            ctx, role="fix", model=st.models["fix"], prompt="sync", schema=agent.IMPL_SCHEMA,
+            log_name=f"sync-{st.sync_round}", read_only=False,
+            extra={"repo": repo, "base": base, "conflicts": "\n".join(f"- `{c}`" for c in conflicts)},
+        ).data
+        left = [c for c in conflicts if _has_markers(wt / c)]
+        if data.get("status") != "done" or left:
+            raise Stop("needs_human", f"merge conflicts in {repo} remain: " + ", ".join(left or conflicts))
+        shell.run(["git", "-C", str(wt), "add", "-A"])
+        shell.run(["git", "-C", str(wt), "commit", "--no-edit"])
+    if repo in st.tests_commit:
+        st.tests_commit[repo] = shell.run(["git", "-C", str(wt), "rev-parse", "HEAD"]).stdout.strip()
+
+
 def run(f, ctx) -> str:
     st = ctx.st
     updated = False
     for repo, wt in ctx.writable().items():
         if repo not in st.prs:
             continue
-        base = ctx.base_for(repo)
-        shell.run(["git", "-C", str(wt), "fetch", "origin", base])
-        if _git(wt, "merge-base", "--is-ancestor", f"origin/{base}", "HEAD").returncode == 0:
+        if not base_moved(ctx, repo, wt):
             continue
         st.sync_round += 1
         if st.sync_round > f.cfg.limits.max_sync_rounds:
             raise Stop("needs_human", f"the base branch moved {st.sync_round - 1} times during the run")
-        f._log(st, f"merging origin/{base} into {repo}")
-        proc = _git(wt, "merge", "--no-edit", f"origin/{base}")
-        if proc.returncode != 0:
-            conflicts = [
-                c for c in _git(wt, "diff", "--name-only", "--diff-filter=U").stdout.splitlines() if c
-            ]
-            if not conflicts:
-                raise Stop(
-                    "needs_human",
-                    f"the merge of origin/{base} failed in {repo}: "
-                    + shell.tail((proc.stdout or "") + (proc.stderr or ""), 5),
-                )
-            data = f.call(
-                ctx, role="fix", model=st.models["fix"], prompt="sync", schema=agent.IMPL_SCHEMA,
-                log_name=f"sync-{st.sync_round}", read_only=False,
-                extra={"repo": repo, "base": base, "conflicts": "\n".join(f"- `{c}`" for c in conflicts)},
-            ).data
-            left = [c for c in conflicts if _has_markers(wt / c)]
-            if data.get("status") != "done" or left:
-                raise Stop("needs_human", f"merge conflicts in {repo} remain: " + ", ".join(left or conflicts))
-            shell.run(["git", "-C", str(wt), "add", "-A"])
-            shell.run(["git", "-C", str(wt), "commit", "--no-edit"])
+        base = ctx.base_for(repo)
+        merge_base(f, ctx, repo, wt)
         entries, failed = gate_stage.gate_pass(f, ctx)
         st.gates = entries
         if failed:

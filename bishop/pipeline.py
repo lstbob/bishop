@@ -194,6 +194,8 @@ class Factory:
             self.check_trust(ctx)
             if st.stage not in ("new", "waiting") or st.node not in ("", "triage", None):
                 self.claim(ctx)
+            if st.node not in ("", "triage", None):
+                stages.triage.check_blocked(ctx)
             if st.branch:
                 stages.workspace.adopt_remote_commits(self, ctx)
             stages.default_graph(project).run(
@@ -356,7 +358,9 @@ class Factory:
         if not ctx.spec_only:
             try:
                 add = ["bishop:needs-human"] if stop.stage == "needs_human" else []
-                if stop.stage == "waiting" and (st.resume_after or stop.reason.startswith("the daily budget")):
+                if stop.stage == "waiting" and (
+                    st.resume_after or stop.reason.startswith(("the daily budget", "blocked by"))
+                ):
                     add.append(self.cfg.trigger_label)
                 gh.edit_labels(st.owner, st.repo, st.number, add, ["bishop:in-progress"])
                 if stop.stage == "needs_human":
