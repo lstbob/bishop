@@ -87,6 +87,7 @@ export function mapRun(state, now = new Date()) {
       number: prNumber,
       url: `https://github.com/${owner}/${prRepo}/pull/${prNumber}`,
     })),
+    startedAt: state.started_at ?? null,
     updatedAt: last?.at ?? state.started_at ?? null,
     resumeAfter: state.resume_after ?? null,
     issueUrl: `https://github.com/${owner}/${repo}/issues/${number}`,
@@ -98,6 +99,6 @@ export function sortRuns(runs) {
   return [...runs].sort((a, b) => {
     const g = GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group);
     if (g !== 0) return g;
-    return String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''));
+    return (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0);
   });
 }

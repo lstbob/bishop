@@ -10,7 +10,7 @@ const run = promisify(execFile);
 const TOML_PY = "import tomllib,json,sys; print(json.dumps(tomllib.load(open(sys.argv[1],'rb'))))";
 export const BISHOP_DIR = process.env.BISHOP_DIR || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const GH_TTL_MS = 60_000;
-const GH_CONCURRENCY = 4;
+export const GH_CONCURRENCY = 4;
 
 const expand = (p) => (p === '~' || p.startsWith('~/') ? path.join(homedir(), p.slice(1)) : p);
 
@@ -87,7 +87,7 @@ export async function readRuns(workdir) {
   for (const e of entries) {
     try {
       const state = JSON.parse(await readFile(path.join(dir, e, 'state.json'), 'utf8'));
-      runs.push(mapRun(state));
+      runs.push({ ...mapRun(state), source: 'local' });
     } catch {
       continue;
     }
@@ -235,20 +235,25 @@ async function readRepo(repo, triggerLabel) {
   }
 }
 
+export async function mapLimit(items, limit, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const n = next++;
+      results[n] = await fn(items[n]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 let ghCache = null;
 
 export async function readGithub(config) {
   const now = Date.now();
   if (ghCache && ghCache.expires > now) return ghCache.value;
-  const queue = [...config.repos];
-  const results = [];
-  const worker = async () => {
-    while (queue.length) {
-      const repo = queue.shift();
-      results.push(await readRepo(repo, config.triggerLabel));
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(GH_CONCURRENCY, queue.length) }, worker));
+  const results = await mapLimit(config.repos, GH_CONCURRENCY, (repo) => readRepo(repo, config.triggerLabel));
   results.sort((a, b) => a.repo.localeCompare(b.repo));
   const value = {
     generatedAt: new Date(now).toISOString(),

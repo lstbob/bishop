@@ -3,11 +3,11 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  readConfig, readRuns, readWatcher, readProcesses, readLog, readLedger, circuitOpen, readGithub,
+  readConfig, readWatcher, readProcesses, readLog, readLedger, circuitOpen, readGithub,
   readUsage, readPause, runBishop,
 } from './sources.mjs';
 import { readGraph } from './graph.mjs';
-import { readCloud, clearCloudCache, startCloud } from './cloud.mjs';
+import { readCloud, clearCloudCache, startCloud, readAllRuns } from './cloud.mjs';
 import { checkPost, isValidRef } from './guards.mjs';
 
 const PORT = Number(process.env.BISHOP_MONITOR_PORT) || 4310;
@@ -42,7 +42,7 @@ async function api(pathname, res) {
       circuitOpen(config.workdir),
       readLedger(config.workdir),
       readProcesses(),
-      readRuns(config.workdir),
+      readAllRuns(config),
       readUsage(config.workdir),
       readPause(config.workdir),
       readGraph(),
@@ -65,7 +65,7 @@ async function api(pathname, res) {
   }
   if (pathname === '/api/cloud') {
     const config = await readConfig();
-    const [runs, github, graph] = await Promise.all([readRuns(config.workdir), readGithub(config), readGraph()]);
+    const [runs, github, graph] = await Promise.all([readAllRuns(config), readGithub(config), readGraph()]);
     return sendJson(res, 200, await readCloud(config, runs, github, graph));
   }
   if (pathname === '/api/log') {

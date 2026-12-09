@@ -1,5 +1,5 @@
-import { gh, ghText } from './sources.mjs';
-import { mapRun } from './mapRun.mjs';
+import { gh, ghText, mapLimit, readRuns, GH_CONCURRENCY } from './sources.mjs';
+import { mapRun, sortRuns } from './mapRun.mjs';
 
 export const CLOUD_STATES = [
   ['bishop:in-progress', 'Working'],
@@ -11,6 +11,9 @@ export const CLOUD_STATES = [
 ];
 
 const CLOUD_TTL_MS = 30_000;
+const DONE_TTL_MS = 120_000;
+const DONE_DAYS = 7;
+const DONE_LABEL = 'bishop:merged';
 const LOG_LINE_RE = /^\d{4}-\d\d-\d\dT[\d:.]+Z (\d\d:\d\d:\d\d .*)$/;
 const STATE_RE = /<!-- bishop:state (.*?) -->/s;
 
@@ -113,6 +116,58 @@ async function readItemRun(item) {
   } catch {
     return null;
   }
+}
+
+let doneCache = null;
+let doneLoading = null;
+const doneRuns = new Map();
+
+export function readCloudDone(config, now = Date.now()) {
+  if ((!doneCache || doneCache.expires <= now) && !doneLoading) {
+    doneLoading = loadCloudDone(config, now)
+      .then((value) => {
+        doneCache = { value, expires: Date.now() + DONE_TTL_MS };
+      })
+      .catch(() => {})
+      .finally(() => {
+        doneLoading = null;
+      });
+  }
+  return doneCache?.value ?? [];
+}
+
+async function loadCloudDone(config, now) {
+  const since = new Date(now - DONE_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const lists = await mapLimit(config.repos, GH_CONCURRENCY, async (repo) => {
+    try {
+      const issues = await gh(['issue', 'list', '-R', repo, '--state', 'closed', '--label', DONE_LABEL,
+        '--search', `closed:>=${since}`, '--limit', '50', '--json', 'number,closedAt']);
+      return issues.map((i) => ({ repo, number: i.number, closedAt: i.closedAt }));
+    } catch {
+      return [];
+    }
+  });
+  const runs = await mapLimit(lists.flat(), GH_CONCURRENCY, async (item) => {
+    const key = `${item.repo}#${item.number}@${item.closedAt}`;
+    if (doneRuns.has(key)) return doneRuns.get(key);
+    const run = await readItemRun(item);
+    if (run) doneRuns.set(key, run);
+    return run;
+  });
+  return runs.filter((r) => r && r.group === 'Done').map((r) => ({ ...r, source: 'cloud' }));
+}
+
+export function mergeRuns(local, cloud) {
+  const byRef = new Map(local.map((r) => [r.ref, r]));
+  for (const r of cloud) {
+    const mine = byRef.get(r.ref);
+    if (!mine || (Date.parse(r.updatedAt ?? '') || 0) > (Date.parse(mine.updatedAt ?? '') || 0)) byRef.set(r.ref, r);
+  }
+  return sortRuns([...byRef.values()]);
+}
+
+export async function readAllRuns(config) {
+  return mergeRuns(await readRuns(config.workdir), readCloudDone(config));
 }
 
 async function readStep(config, id) {

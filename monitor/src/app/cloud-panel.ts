@@ -1,12 +1,12 @@
 import { Component, inject, input, signal } from '@angular/core';
-import { DecimalPipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { CloudService } from './data.service';
 import { CloudData } from './models';
 import { RunGraph } from './run-graph';
 
 @Component({
   selector: 'app-cloud-panel',
-  imports: [DecimalPipe, RunGraph],
+  imports: [DatePipe, DecimalPipe, RunGraph],
   template: `
     <div class="bar" data-testid="cloud-bar">
       <span class="item"><b>Workflow</b> {{ data().repo ?? '-' }}</span>
@@ -46,7 +46,7 @@ import { RunGraph } from './run-graph';
         <table>
           <thead>
             <tr>
-              <th></th><th>Ref</th><th>Title</th><th>State</th><th>Node</th><th>PR</th><th>Review / CI</th><th>Cost</th><th>Updated</th>
+              <th></th><th>Ref</th><th>Title</th><th>State</th><th>Node</th><th>PR</th><th>Review / CI</th><th>Cost</th><th>Started</th><th>Updated</th>
             </tr>
           </thead>
           <tbody>
@@ -69,10 +69,11 @@ import { RunGraph } from './run-graph';
                 </td>
                 <td>@if (i.run; as r) { {{ r.reviewRound }} / {{ r.ciRound }} }</td>
                 <td>@if (i.run; as r) { \${{ r.costUsd | number: '1.2-2' }} }</td>
-                <td>{{ i.run?.updatedAt ?? i.updatedAt }}</td>
+                <td>{{ i.run?.startedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
+                <td>{{ i.run?.updatedAt ?? i.updatedAt | date: 'yyyy-MM-dd HH:mm' }}</td>
               </tr>
               @if (isOpen(i.ref)) {
-                <tr class="graph-row"><td colspan="9">
+                <tr class="graph-row"><td colspan="10">
                   @if (i.run; as r) {
                     <app-run-graph [run]="r" [graph]="data().graph" />
                   } @else {

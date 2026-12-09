@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cloudItems, cloudWatcher, parseCloudLog, parseStateComment, pickState } from './cloud.mjs';
+import { cloudItems, cloudWatcher, mergeRuns, parseCloudLog, parseStateComment, pickState } from './cloud.mjs';
 
 const run = (id, status, conclusion = null) => ({
   id, status, conclusion, event: 'schedule', created_at: '2026-12-01T21:00:00Z',
@@ -134,4 +134,24 @@ test('pickState accepts a collaborator comment', () => {
 
 test('pickState returns null for no comments', () => {
   assert.equal(pickState([]), null);
+});
+
+const view = (ref, group, updatedAt, source) => ({ ref, group, updatedAt, source });
+
+test('mergeRuns adds a cloud run that has no local record', () => {
+  const merged = mergeRuns([view('o/a#1', 'Done', '2026-12-01T10:00:00Z', 'local')], [view('o/b#2', 'Done', '2026-12-08T22:47:00Z', 'cloud')]);
+  assert.deepEqual(merged.map((r) => r.ref), ['o/b#2', 'o/a#1']);
+});
+
+test('mergeRuns replaces an older local record with the newer cloud run', () => {
+  const merged = mergeRuns([view('o/a#33', 'Waiting', '2026-12-04T18:15:43Z', 'local')], [view('o/a#33', 'Done', '2026-12-08T23:07:00Z', 'cloud')]);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].source, 'cloud');
+  assert.equal(merged[0].group, 'Done');
+});
+
+test('mergeRuns keeps the local record when it is newer or at the same time', () => {
+  const local = [view('o/a#5', 'Working', '2026-12-09T10:00:00Z', 'local'), view('o/a#6', 'Done', '2026-12-08T10:00:00Z', 'local')];
+  const cloud = [view('o/a#5', 'Done', '2026-12-08T10:00:00Z', 'cloud'), view('o/a#6', 'Done', '2026-12-08T10:00:00Z', 'cloud')];
+  assert.deepEqual(mergeRuns(local, cloud).map((r) => r.source), ['local', 'local']);
 });
