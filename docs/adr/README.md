@@ -11,6 +11,8 @@ This folder holds the architecture decision records (ADR) of bishop. Each record
 | 0003 | [Take a person's commits from the run branch when a run starts](0003-adopt-branch-commits.md) | Accepted | 2026-12-09 | `v0.7.29` |
 | 0004 | [The monitor shows cloud runs, and the newest record wins](0004-monitor-newest-record-wins.md) | Accepted | 2026-12-09 | `v0.7.30` |
 | 0005 | [Keep open runs current with the base branch](0005-keep-open-runs-current.md) | Accepted | 2026-12-09 | `v0.7.31` |
+| 0006 | [Refresh the context repos when a run starts](0006-refresh-context-repos.md) | Accepted | 2026-12-09 | `v0.7.32` |
+| 0007 | [Send an email when a run succeeds](0007-email-on-success.md) | Accepted | 2026-12-09 | `v0.7.32` |
 
 ## Template
 
@@ -45,8 +47,9 @@ These problems are open on 2026-12-09. A number links to an issue in `lstbob/bis
 | Different usage numbers | The cloud watcher and the local watcher can read different usage numbers. The cause is not known. | Run `bishop usage` on both sides before you approve. |
 | The local computer sleeps or logs out | Linger is off (`Linger=no`), so the service stops at logout. GNOME suspends the computer when it is idle (`sleep-inactive-ac-type` is `suspend`). | Run `loginctl enable-linger lbobc` and set `sleep-inactive-ac-type` to `nothing`. |
 | The service file in the repo is not current | `contrib/bishop-watch.service` does not set `CLAUDE_CONFIG_DIR`. Without it, every agent fails with "Not logged in". | Add `Environment=CLAUDE_CONFIG_DIR=%h/claude` to the installed unit. |
-| Alert issues stay open | The `notify` workflow opens one issue per event in `lstbob/bishop`. bishop does not close them. | Close them by hand. |
+| Alert issues stay open | The `notify` workflow opens one issue per event in `lstbob/bishop`. It closes a `done` alert at once (ADR 0007). bishop does not close the other alerts. | Close them by hand. |
 | Issues stay open after a merge into develop | The default branch is `main`, so a merge into `develop` does not close the issue. | Close the issue by hand if no release follows. |
+| The local watcher is off | The owner wants cloud runs only. The service `bishop-watch` is stopped and disabled since 2026-12-09. A run with `bishop:local` does not start. | Do not use `bishop:local`. Use the labels `bishop` and `bishop:retry`. |
 | A WIP title stays on the PR | When a run stops, bishop opens a draft PR with "[WIP]" in the title. After a retry, bishop does not change the title. tsqr-tool-lib#116 was merged with the title "[WIP] [Bug] Store the member access request". | Edit the PR title before the merge. |
 
 ### Limits of the decisions in this log
@@ -57,6 +60,7 @@ These problems are open on 2026-12-09. A number links to an issue in `lstbob/bis
 - ADR 0005: the merge of the base at the start of a run can call the fix agent for merge conflicts. This costs agent usage.
 - ADR 0004: the Done section shows cloud runs of the last 7 days, and only issues with the label `bishop:merged`.
 - ADR 0004: the monitor reads a cloud run only from the state comment on its issue. A run without `publish_state` shows no steps.
+- ADR 0006: a run start fetches every context repo. This adds some time to each start.
 
 ### Bugs and security findings
 
