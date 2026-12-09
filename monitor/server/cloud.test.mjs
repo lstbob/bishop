@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cloudItems, cloudWatcher, mergeRuns, parseCloudLog, parseStateComment, pickState } from './cloud.mjs';
+import {
+  cloudItems, cloudWatcher, cloudWins, hideStaleLocal, mergeRuns, parseCloudLog, parseStateComment, pickState,
+  visibleCloudItems,
+} from './cloud.mjs';
 
 const run = (id, status, conclusion = null) => ({
   id, status, conclusion, event: 'schedule', created_at: '2026-12-01T21:00:00Z',
@@ -58,7 +61,7 @@ const repos = (issues, prs = []) => [{ repo: 'o/r', issues, prs }];
 
 test('cloudItems maps the label to a state and attaches the PR', () => {
   const prs = [{ number: 40, url: 'u40', headRefName: 'bugfix/18-x', checks: 'pending' }];
-  const items = cloudItems(repos([issue(18, ['bishop', 'bishop:in-progress'])], prs), [], 'bishop');
+  const items = cloudItems(repos([issue(18, ['bishop', 'bishop:in-progress'])], prs), 'bishop');
   assert.equal(items.length, 1);
   assert.equal(items[0].state, 'Working');
   assert.deepEqual(items[0].pr, { number: 40, url: 'u40', checks: 'pending' });
@@ -66,19 +69,56 @@ test('cloudItems maps the label to a state and attaches the PR', () => {
 });
 
 test('cloudItems skips issues for the local watcher', () => {
-  const items = cloudItems(repos([issue(1, ['bishop:in-progress', 'bishop:local'])]), [], 'bishop');
+  const items = cloudItems(repos([issue(1, ['bishop:in-progress', 'bishop:local'])]), 'bishop');
   assert.deepEqual(items, []);
 });
 
-test('cloudItems skips an issue with an open local run and keeps one with a Done run', () => {
-  const issues = [issue(2, ['bishop:in-progress']), issue(3, ['bishop:in-progress'])];
-  const local = [{ ref: 'o/r#2', group: 'Working' }, { ref: 'o/r#3', group: 'Done' }];
-  assert.deepEqual(cloudItems(repos(issues), local, 'bishop').map((i) => i.ref), ['o/r#3']);
+test('visibleCloudItems hides an issue with a newer open local run and keeps one with a Done run', () => {
+  const items = [
+    { ref: 'o/r#2', run: { updatedAt: '2026-12-01T10:00:00Z' } },
+    { ref: 'o/r#3', run: { updatedAt: '2026-12-01T10:00:00Z' } },
+  ];
+  const local = [
+    { ref: 'o/r#2', group: 'Working', updatedAt: '2026-12-01T11:00:00Z' },
+    { ref: 'o/r#3', group: 'Done', updatedAt: '2026-12-01T11:00:00Z' },
+  ];
+  assert.deepEqual(visibleCloudItems(items, local).map((i) => i.ref), ['o/r#3']);
+});
+
+test('visibleCloudItems shows the cloud state when the open local run is older', () => {
+  const items = [{ ref: 'o/r#67', run: { updatedAt: '2026-12-07T22:24:37Z' } }];
+  const local = [{ ref: 'o/r#67', group: 'Waiting', updatedAt: '2026-12-04T18:16:04Z' }];
+  assert.deepEqual(visibleCloudItems(items, local).map((i) => i.ref), ['o/r#67']);
+});
+
+test('visibleCloudItems hides an issue without a published run when a local run is open', () => {
+  const items = [{ ref: 'o/r#5', run: null }];
+  const local = [{ ref: 'o/r#5', group: 'Waiting', updatedAt: '2026-12-01T11:00:00Z' }];
+  assert.deepEqual(visibleCloudItems(items, local), []);
+});
+
+test('hideStaleLocal drops an open local run only when the cloud state is newer', () => {
+  const items = [
+    { ref: 'o/r#67', run: { updatedAt: '2026-12-07T22:24:37Z' } },
+    { ref: 'o/r#8', run: { updatedAt: '2026-12-01T10:00:00Z' } },
+  ];
+  const local = [
+    { ref: 'o/r#67', group: 'Waiting', updatedAt: '2026-12-04T18:16:04Z' },
+    { ref: 'o/r#8', group: 'Working', updatedAt: '2026-12-01T11:00:00Z' },
+    { ref: 'o/r#9', group: 'Waiting', updatedAt: '2026-12-01T11:00:00Z' },
+  ];
+  assert.deepEqual(hideStaleLocal(local, items).map((r) => r.ref), ['o/r#8', 'o/r#9']);
+});
+
+test('cloudWins is false at the same time and without a run', () => {
+  const local = { updatedAt: '2026-12-01T10:00:00Z' };
+  assert.equal(cloudWins({ run: { updatedAt: '2026-12-01T12:00:00+02:00' } }, local), false);
+  assert.equal(cloudWins({ run: null }, local), false);
 });
 
 test('cloudItems queues an issue with only the trigger label and skips merged ones', () => {
   const issues = [issue(4, ['bishop']), issue(5, ['bishop:merged'])];
-  const items = cloudItems(repos(issues), [], 'bishop');
+  const items = cloudItems(repos(issues), 'bishop');
   assert.deepEqual(items.map((i) => [i.ref, i.state]), [['o/r#4', 'Queued']]);
 });
 
@@ -109,7 +149,7 @@ test('parseStateComment reads a note with an escaped arrow', () => {
 
 test('cloudItems items have no run yet', () => {
   const issues = [{ number: 9, title: 't', labels: ['bishop'], url: 'u', updatedAt: '2026-12-01T00:00:00Z' }];
-  const items = cloudItems([{ repo: 'o/r', issues, prs: [] }], [], 'bishop');
+  const items = cloudItems([{ repo: 'o/r', issues, prs: [] }], 'bishop');
   assert.equal(items.length, 1);
   assert.equal(items[0].run, null);
 });

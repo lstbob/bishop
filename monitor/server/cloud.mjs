@@ -51,14 +51,12 @@ export function parseStateComment(body) {
   }
 }
 
-export function cloudItems(repos, localRuns, triggerLabel) {
-  const local = new Set(localRuns.filter((r) => r.group !== 'Done').map((r) => r.ref));
+export function cloudItems(repos, triggerLabel) {
   const items = [];
   for (const { repo, issues, prs } of repos) {
     for (const issue of issues) {
       const { number, title, labels, url, updatedAt } = issue;
       if (labels.includes('bishop:local')) continue;
-      if (local.has(`${repo}#${number}`)) continue;
       const hit = CLOUD_STATES.find(([label]) => labels.includes(label));
       const state = hit ? hit[1] : labels.includes(triggerLabel) ? 'Queued' : null;
       if (!state) continue;
@@ -71,7 +69,36 @@ export function cloudItems(repos, localRuns, triggerLabel) {
   return items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 }
 
+const time = (r) => Date.parse(r?.updatedAt ?? '') || 0;
+
+export function cloudWins(item, localRun) {
+  return Boolean(item.run) && time(item.run) > time(localRun);
+}
+
+function openLocalRuns(localRuns) {
+  return new Map(localRuns.filter((r) => r.group !== 'Done').map((r) => [r.ref, r]));
+}
+
+export function visibleCloudItems(items, localRuns) {
+  const local = openLocalRuns(localRuns);
+  return items.filter((i) => !local.has(i.ref) || cloudWins(i, local.get(i.ref)));
+}
+
+export function hideStaleLocal(localRuns, items) {
+  const byRef = new Map(items.map((i) => [i.ref, i]));
+  return localRuns.filter((r) => r.group === 'Done' || !byRef.has(r.ref) || !cloudWins(byRef.get(r.ref), r));
+}
+
 let cloudCache = null;
+let openCache = null;
+
+async function readOpenItems(config, github, now) {
+  if (openCache && openCache.expires > now) return openCache.items;
+  const base = cloudItems(github.repos, config.triggerLabel);
+  const items = await Promise.all(base.map(async (i) => ({ ...i, run: await readItemRun(i) })));
+  openCache = { items, expires: now + CLOUD_TTL_MS };
+  return items;
+}
 let logCache = { id: null, lines: [] };
 
 export function clearCloudCache() {
@@ -161,13 +188,14 @@ export function mergeRuns(local, cloud) {
   const byRef = new Map(local.map((r) => [r.ref, r]));
   for (const r of cloud) {
     const mine = byRef.get(r.ref);
-    if (!mine || (Date.parse(r.updatedAt ?? '') || 0) > (Date.parse(mine.updatedAt ?? '') || 0)) byRef.set(r.ref, r);
+    if (!mine || time(r) > time(mine)) byRef.set(r.ref, r);
   }
   return sortRuns([...byRef.values()]);
 }
 
 export async function readAllRuns(config) {
-  return mergeRuns(await readRuns(config.workdir), readCloudDone(config));
+  const local = hideStaleLocal(await readRuns(config.workdir), openCache?.items ?? []);
+  return mergeRuns(local, readCloudDone(config));
 }
 
 async function readStep(config, id) {
@@ -196,8 +224,7 @@ export async function readCloud(config, localRuns, github, graph) {
   }
   const now = Date.now();
   if (cloudCache && cloudCache.expires > now) return cloudCache.value;
-  const base = cloudItems(github.repos, localRuns, config.triggerLabel);
-  const items = await Promise.all(base.map(async (i) => ({ ...i, run: await readItemRun(i) })));
+  const items = visibleCloudItems(await readOpenItems(config, github, now), localRuns);
   let data;
   try {
     data = await gh(['api', `repos/${config.cloudRepo}/actions/workflows/${config.cloudWorkflow}/runs?per_page=10`]);
