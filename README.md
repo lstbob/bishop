@@ -34,7 +34,7 @@ Square nodes are scripts. Round nodes call a model. The hexagon is the optional 
 | Node | Kind | What it does |
 | --- | --- | --- |
 | triage | script | Skips closed, blocked, duplicate and too-large issues before any model call. When a run resumes, bishop checks "blocked by" and "depends on" again and waits while a blocker is open. |
-| workspace | script | Makes its own clone and a git worktree under `~/.bishop`. Picks the branch name and the base branch from the git flow. Adds the context repos and the separate e2e repo, if any. When a run starts or resumes, takes new commits from `origin/<branch>` and merges the base branch (not at ci, ci_fix, sync or finish). |
+| workspace | script | Makes its own clone and a git worktree under `~/.bishop`. Picks the branch name and the base branch from the git flow. Adds the context repos and the separate e2e repo, if any. When a run starts or resumes, takes new commits from `origin/<branch>` and merges the base branch (not at ci, ci_fix, sync or finish). Every run start also moves the context repos to the newest base. |
 | context | script | Checks that the paths and symbols in the issue exist. Lists the test layout and the files. |
 | spec | model | Writes EARS requirements, Gherkin scenarios, the plan, the test strategy and the complexity. Opus specifies again when the issue is complex. |
 | spec_lint | script | Checks the EARS syntax, the Gherkin structure (Given, When, Then) and the traceability. A bug must be a behaviour change. Sends errors back to the spec node. |
@@ -258,7 +258,7 @@ The `[notify]` table in the main config sets who gets a message. `on` lists the 
 
 When bishop does not merge a PR (a file matches `review_paths`, or `auto_merge` is off), it sends `review_needed` with the reason, the held files, and the links. bishop opens PRs with your GitHub account, so GitHub itself does not notify you about them. After you merge, the watcher releases (with `auto_release`) and closes the issue. A PR closed without a merge ends the run.
 
-bishop sends `done` when a run finishes, only if `on` lists `done`.
+bishop sends `done` when a run finishes, only if `on` lists `done`. The cloud config lists `done`, so each successful cloud run sends an email. The workflow closes a `done` alert issue at once, so it does not stay open.
 
 A stop reason is one short line. The full text of the agent goes into a folded `Full text` block in the issue comment and in the alert. The comment links the PRs and the last CI run. If a run stops before it has a PR, bishop commits the work so far, pushes the branch, and opens a draft PR with the label `bishop:needs-human`.
 

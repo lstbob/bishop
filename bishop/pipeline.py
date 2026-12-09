@@ -197,6 +197,7 @@ class Factory:
             if st.node not in ("", "triage", None):
                 stages.triage.check_blocked(ctx)
             if st.branch:
+                stages.workspace.refresh_context(self, ctx)
                 stages.workspace.adopt_remote_commits(self, ctx)
             stages.default_graph(project).run(
                 self, ctx, st.node or None, "specified" if spec_only else until,
