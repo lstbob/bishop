@@ -27,6 +27,10 @@ export class LocalService {
     this.control('/api/approve', {});
   }
 
+  refreshUsage(): void {
+    this.control('/api/usage/refresh', {});
+  }
+
   private control(url: string, body: object): void {
     this.busy.set(true);
     this.notice.set(null);

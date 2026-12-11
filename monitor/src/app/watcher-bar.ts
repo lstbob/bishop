@@ -24,7 +24,7 @@ const WINDOW_LABELS: Record<string, string> = { five_hour: '5-hour', seven_day: 
         @if (w.expired) {
           <span class="item meter stale" data-testid="usage-window-reset">{{ w.label }} reset at {{ w.resets }}</span>
         } @else {
-          <span class="item meter" [class.warn]="w.level === 'warn'" [class.bad]="w.level === 'bad'">
+          <span class="item meter" [class.old]="old()" [class.warn]="w.level === 'warn'" [class.bad]="w.level === 'bad'">
             {{ w.label }} {{ w.percent }}%
             <span class="track" aria-hidden="true"><span class="fill" [style.width.%]="w.percent"></span></span>
           </span>
@@ -33,8 +33,13 @@ const WINDOW_LABELS: Record<string, string> = { five_hour: '5-hour', seven_day: 
         <span class="muted">No usage data</span>
       }
       @if (age(); as age) {
-        <span class="muted" data-testid="usage-age">read {{ age }}</span>
+        @if (old()) {
+          <span class="item warn-text" data-testid="usage-age">read {{ age }} (old)</span>
+        } @else {
+          <span class="muted" data-testid="usage-age">read {{ age }}</span>
+        }
       }
+      <button type="button" data-testid="usage-refresh" [disabled]="svc.busy()" (click)="svc.refreshUsage()">Refresh usage</button>
       <span class="badge" [class]="'badge ' + status()" data-testid="gate-status">
         Gate {{ status() }}
       </span>
@@ -61,6 +66,9 @@ const WINDOW_LABELS: Record<string, string> = { five_hour: '5-hour', seven_day: 
       background: var(--border); overflow: hidden; }
     .fill { display: block; height: 100%; background: var(--ok); }
     .meter.stale { color: var(--muted); }
+    .meter.old { color: var(--muted); }
+    .meter.old .fill { background: var(--muted); }
+    .warn-text { color: var(--warn); }
     .meter.warn .fill { background: var(--warn); }
     .meter.bad .fill { background: var(--bad); }
   `,
@@ -72,7 +80,7 @@ export class WatcherBar {
   readonly costToday = input.required<number>();
   readonly usage = input<Usage | null>(null);
   readonly pause = input<PauseState | null>(null);
-  readonly thresholds = input<Thresholds>({ pauseAt: 0.7, warnAt: 0.6 });
+  readonly thresholds = input<Thresholds>({ pauseAt: 0.7, warnAt: 0.6, idleProbeMinutes: 30 });
 
   protected readonly status = computed(() => this.pause()?.status ?? 'ok');
   protected readonly windows = computed(() =>
@@ -92,6 +100,12 @@ export class WatcherBar {
             : 'ok',
     })),
   );
+
+  protected readonly old = computed(() => {
+    const at = this.usage()?.at;
+    if (!at) return false;
+    return (Date.now() - new Date(at).getTime()) / 60000 >= this.thresholds().idleProbeMinutes;
+  });
 
   protected readonly age = computed(() => {
     const at = this.usage()?.at;

@@ -73,3 +73,32 @@ test('usage bar marks a reset window and shows the reading age', async ({ page }
   await expect(page.getByTestId('usage')).toContainText('7-day 42%');
   await expect(page.getByTestId('usage-age')).toContainText('read 2 h ago');
 });
+
+test('usage bar marks an old reading and offers a refresh button', async ({ page }) => {
+  const now = Math.floor(Date.now() / 1000);
+  await page.route('**/api/local', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.usage = {
+      at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+      windows: [{ name: 'five_hour', utilization: 0.07, resets_at: now + 3600 }],
+    };
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('usage-age')).toContainText('(old)');
+  await expect(page.getByTestId('usage-refresh')).toBeVisible();
+});
+
+test('refresh usage button posts with the monitor header', async ({ page }) => {
+  let header: string | undefined;
+  await page.route('**/api/usage/refresh', async (route) => {
+    header = route.request().headers()['x-bishop-monitor'];
+    await route.fulfill({ json: { ok: true, output: '' } });
+  });
+  await page.goto('/');
+  const request = page.waitForRequest('**/api/usage/refresh');
+  await page.getByTestId('usage-refresh').click();
+  await request;
+  expect(header).toBe('1');
+});

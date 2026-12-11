@@ -58,6 +58,7 @@ class Limits:
     usage_pause_at: float = 0.70
     usage_warn_at: float = 0.60
     usage_probe_minutes: int = 10
+    usage_idle_probe_minutes: int = 30
     e2e_up_retries: int = 1
     max_ci_reruns: int = 1
 

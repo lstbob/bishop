@@ -306,14 +306,14 @@ class ConfigTests(unittest.TestCase):
 
 
 class WatchProbeTests(unittest.TestCase):
-    def run_watch(self, refs, windows=()):
+    def run_watch(self, refs, windows=(), age=timedelta(minutes=5)):
         with tempfile.TemporaryDirectory() as d:
             cfg = SimpleNamespace(
                 workdir=Path(d), max_parallel=1, trigger_label="bishop", executor="any", max_cost_usd_per_day=0,
                 max_consecutive_failures=3, limits=Limits(), projects=[], agent=SimpleNamespace(claude_bin="c"),
             )
             now = datetime(2026, 11, 28, 20, 0).astimezone()
-            usage.save_snapshot(cfg.workdir, usage.Snapshot((now - timedelta(hours=2)).isoformat(), windows(now) if callable(windows) else list(windows)))
+            usage.save_snapshot(cfg.workdir, usage.Snapshot((now - age).isoformat(), windows(now) if callable(windows) else list(windows)))
             f = Factory(cfg, log=lambda m: None)
             f.now = lambda: now
             with mock.patch.object(usage, "probe", return_value=None) as probe, \
@@ -332,15 +332,29 @@ class WatchProbeTests(unittest.TestCase):
         self.assertEqual(tagged.call_count, 1)
 
     def test_idle_pass_with_an_expired_window_probes_once(self):
-        probe, _ = self.run_watch([], lambda now: [usage.Window("five_hour", 0.1, int((now - timedelta(hours=1)).timestamp()))])
+        probe, _ = self.run_watch([], lambda now: [usage.Window("five_hour", 0.1, int((now - timedelta(hours=1)).timestamp()))], age=timedelta(hours=2))
         self.assertEqual(probe.call_count, 1)
 
     def test_idle_pass_with_live_windows_skips_probe(self):
         probe, _ = self.run_watch([], lambda now: [usage.Window("five_hour", 0.1, int((now + timedelta(hours=1)).timestamp()))])
         probe.assert_not_called()
 
+    def test_idle_pass_with_an_old_reading_probes_once(self):
+        probe, _ = self.run_watch(
+            [], lambda now: [usage.Window("five_hour", 0.1, int((now + timedelta(hours=1)).timestamp()))],
+            age=timedelta(minutes=31),
+        )
+        self.assertEqual(probe.call_count, 1)
+
+    def test_idle_pass_with_a_fresh_reading_skips_probe(self):
+        probe, _ = self.run_watch(
+            [], lambda now: [usage.Window("five_hour", 0.1, int((now + timedelta(hours=1)).timestamp()))],
+            age=timedelta(minutes=5),
+        )
+        probe.assert_not_called()
+
     def test_pass_with_work_probes_once(self):
-        probe, tagged = self.run_watch([("o", "r", 1)])
+        probe, tagged = self.run_watch([("o", "r", 1)], age=timedelta(hours=2))
         self.assertEqual(probe.call_count, 1)
         self.assertEqual(tagged.call_count, 1)
 

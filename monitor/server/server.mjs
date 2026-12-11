@@ -103,7 +103,7 @@ async function post(pathname, req, res) {
   if (READONLY) return sendJson(res, 403, { error: 'read-only mode' });
   const denied = checkPost(req.headers, PORT);
   if (denied) return sendJson(res, 403, { error: denied });
-  const routes = { '/api/runs/stop': null, '/api/runs/resume': null, '/api/pause': ['pause'], '/api/approve': ['approve'], '/api/cloud/start': null };
+  const routes = { '/api/runs/stop': null, '/api/runs/resume': null, '/api/pause': ['pause'], '/api/approve': ['approve'], '/api/usage/refresh': ['usage', '--refresh'], '/api/cloud/start': null };
   if (!(pathname in routes)) return sendJson(res, 404, { error: 'not found' });
   let args = routes[pathname];
   if (pathname === '/api/runs/stop' || pathname === '/api/runs/resume') {
@@ -124,7 +124,7 @@ async function post(pathname, req, res) {
     if (started.ok) clearCloudCache();
     return sendJson(res, started.ok ? 200 : 500, started);
   }
-  const result = await runBishop(args);
+  const result = await runBishop(args, pathname === '/api/usage/refresh' ? 150_000 : undefined);
   return sendJson(res, result.ok ? 200 : 500, { ok: result.ok, output: result.output });
 }
 
