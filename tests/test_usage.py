@@ -60,6 +60,28 @@ class ParseTests(unittest.TestCase):
         self.assertAlmostEqual(usage.age_minutes(old, NOW), 12, places=1)
 
 
+class ExpiredWindowTests(unittest.TestCase):
+    NOW = datetime(2026, 12, 11, 18, 0).astimezone()
+
+    def snap(self, *resets):
+        return usage.Snapshot(self.NOW.isoformat(), [usage.Window("five_hour", 0.1, r) for r in resets])
+
+    def test_none_is_not_expired(self):
+        self.assertFalse(usage.has_expired_window(None, self.NOW))
+
+    def test_no_windows_is_not_expired(self):
+        self.assertFalse(usage.has_expired_window(self.snap(), self.NOW))
+
+    def test_window_without_reset_time_is_not_expired(self):
+        self.assertFalse(usage.has_expired_window(self.snap(0), self.NOW))
+
+    def test_future_reset_is_not_expired(self):
+        self.assertFalse(usage.has_expired_window(self.snap(int(self.NOW.timestamp()) + 3600), self.NOW))
+
+    def test_past_reset_is_expired(self):
+        self.assertTrue(usage.has_expired_window(self.snap(int(self.NOW.timestamp())), self.NOW))
+
+
 class EvaluateTests(unittest.TestCase):
     def gate(self, d, s, now=NOW):
         return usage.evaluate(Path(d), s, 0.70, 0.60, now)

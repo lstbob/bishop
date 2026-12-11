@@ -21,12 +21,19 @@ const WINDOW_LABELS: Record<string, string> = { five_hour: '5-hour', seven_day: 
     <div class="bar usage" data-testid="usage">
       <b>Usage</b>
       @for (w of windows(); track w.name) {
-        <span class="item meter" [class.warn]="w.level === 'warn'" [class.bad]="w.level === 'bad'">
-          {{ w.label }} {{ w.percent }}%
-          <span class="track" aria-hidden="true"><span class="fill" [style.width.%]="w.percent"></span></span>
-        </span>
+        @if (w.expired) {
+          <span class="item meter stale" data-testid="usage-window-reset">{{ w.label }} reset at {{ w.resets }}</span>
+        } @else {
+          <span class="item meter" [class.warn]="w.level === 'warn'" [class.bad]="w.level === 'bad'">
+            {{ w.label }} {{ w.percent }}%
+            <span class="track" aria-hidden="true"><span class="fill" [style.width.%]="w.percent"></span></span>
+          </span>
+        }
       } @empty {
         <span class="muted">No usage data</span>
+      }
+      @if (age(); as age) {
+        <span class="muted" data-testid="usage-age">read {{ age }}</span>
       }
       <span class="badge" [class]="'badge ' + status()" data-testid="gate-status">
         Gate {{ status() }}
@@ -53,6 +60,7 @@ const WINDOW_LABELS: Record<string, string> = { five_hour: '5-hour', seven_day: 
     .track { display: inline-block; width: 4rem; height: 0.5rem; border-radius: 999px;
       background: var(--border); overflow: hidden; }
     .fill { display: block; height: 100%; background: var(--ok); }
+    .meter.stale { color: var(--muted); }
     .meter.warn .fill { background: var(--warn); }
     .meter.bad .fill { background: var(--bad); }
   `,
@@ -71,6 +79,10 @@ export class WatcherBar {
     (this.usage()?.windows ?? []).map((w) => ({
       name: w.name,
       label: WINDOW_LABELS[w.name] ?? w.name,
+      expired: !!w.resets_at && w.resets_at * 1000 <= Date.now(),
+      resets: w.resets_at
+        ? new Date(w.resets_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+        : '',
       percent: Math.round(w.utilization * 100),
       level:
         w.utilization >= this.thresholds().pauseAt
@@ -80,6 +92,14 @@ export class WatcherBar {
             : 'ok',
     })),
   );
+
+  protected readonly age = computed(() => {
+    const at = this.usage()?.at;
+    if (!at) return '';
+    const minutes = Math.max(0, Math.floor((Date.now() - new Date(at).getTime()) / 60000));
+    if (minutes < 1) return 'just now';
+    return minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
+  });
 
   protected pauseBishop(): void {
     if (confirm('Pause bishop? It starts no new agent calls until you approve.')) this.svc.pause();
