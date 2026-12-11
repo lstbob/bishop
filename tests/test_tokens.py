@@ -332,7 +332,7 @@ class WatchProbeTests(unittest.TestCase):
         self.assertEqual(tagged.call_count, 1)
 
     def test_idle_pass_with_an_expired_window_probes_once(self):
-        probe, _ = self.run_watch([], lambda now: [usage.Window("five_hour", 0.1, int((now - timedelta(hours=1)).timestamp()))])
+        probe, _ = self.run_watch([], lambda now: [usage.Window("five_hour", 0.1, int((now - timedelta(hours=1)).timestamp()))], age=timedelta(hours=2))
         self.assertEqual(probe.call_count, 1)
 
     def test_idle_pass_with_live_windows_skips_probe(self):
@@ -354,7 +354,7 @@ class WatchProbeTests(unittest.TestCase):
         probe.assert_not_called()
 
     def test_pass_with_work_probes_once(self):
-        probe, tagged = self.run_watch([("o", "r", 1)])
+        probe, tagged = self.run_watch([("o", "r", 1)], age=timedelta(hours=2))
         self.assertEqual(probe.call_count, 1)
         self.assertEqual(tagged.call_count, 1)
 
