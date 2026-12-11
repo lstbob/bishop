@@ -884,7 +884,7 @@ class Factory:
                 self._retry_by_label()
                 refs = self._tagged_refs()
                 limits = self.cfg.limits
-                if refs:
+                if refs or usage.has_expired_window(usage.load_snapshot(self.cfg.workdir), self.now()):
                     self.refresh_usage()
                 gate = self.usage_gate()
                 if gate.status == "paused" and self._approve_by_label():
