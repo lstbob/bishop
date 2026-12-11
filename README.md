@@ -230,7 +230,7 @@ A usage limit of Claude Code is a wait, not a failure. The run stops in the stag
 
 ### Pause before the limit
 
-bishop reads the Claude usage windows (5-hour and 7-day) from each agent call. It saves them in `~/.bishop/usage.json`. If the data is older than `usage_probe_minutes` (10), the watcher sends one small Haiku call to read them again.
+bishop reads the Claude usage windows (5-hour and 7-day) from each agent call. It saves them in `~/.bishop/usage.json`. If the data is older than `usage_probe_minutes` (10), the watcher sends one small Haiku call to read them again. When the watcher is idle, it reads the usage again if the reading is older than `usage_idle_probe_minutes` (30).
 
 - At `usage_warn_at` (0.60), bishop sends the notification `usage_warning`.
 - At `usage_pause_at` (0.70), bishop pauses. It makes no new agent calls and sends the notification `usage_pause`. It adds the label `bishop:paused` and a comment to each tagged issue.

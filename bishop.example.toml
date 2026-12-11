@@ -38,6 +38,7 @@ stage_timeout_sec = 3600
 usage_pause_at = 0.70
 usage_warn_at = 0.60
 usage_probe_minutes = 10
+usage_idle_probe_minutes = 30
 
 [notify]
 on = ["failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause", "review_needed"]

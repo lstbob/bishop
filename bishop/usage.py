@@ -123,6 +123,10 @@ def has_expired_window(snap: Snapshot | None, now: datetime) -> bool:
     return snap is not None and any(w.resets_at and w.resets_at <= now.timestamp() for w in snap.windows)
 
 
+def is_old(snap: Snapshot | None, now: datetime, minutes: int) -> bool:
+    return snap is None or age_minutes(snap, now) >= minutes
+
+
 def probe(claude_bin: str, cwd: Path, timeout: int = 120, log=None) -> Snapshot | None:
     cmd = [
         claude_bin, "-p", "--model", "haiku", "--output-format", "stream-json", "--verbose",
