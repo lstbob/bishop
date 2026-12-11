@@ -51,3 +51,25 @@ test('page shows the open pull requests heading', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /^Open pull requests/ })).toBeVisible({ timeout: 30_000 });
 });
+
+test('usage bar marks a reset window and shows the reading age', async ({ page }) => {
+  const now = Math.floor(Date.now() / 1000);
+  await page.route('**/api/local', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.usage = {
+      at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
+      windows: [
+        { name: 'five_hour', utilization: 0.1, resets_at: now - 3600 },
+        { name: 'seven_day', utilization: 0.42, resets_at: now + 3600 },
+      ],
+    };
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/');
+  const reset = page.getByTestId('usage-window-reset');
+  await expect(reset).toContainText('5-hour reset at');
+  await expect(reset).not.toContainText('%');
+  await expect(page.getByTestId('usage')).toContainText('7-day 42%');
+  await expect(page.getByTestId('usage-age')).toContainText('read 2 h ago');
+});
