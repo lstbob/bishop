@@ -283,5 +283,20 @@ class UpdatePauseTests(unittest.TestCase):
             self.assertEqual(usage.read_pause(w)["notified_refs"], ["o/r#1"])
 
 
+class IsOldTests(unittest.TestCase):
+    def snap(self, minutes):
+        return usage.Snapshot((NOW - timedelta(minutes=minutes)).isoformat(), [])
+
+    def test_missing_reading_is_old(self):
+        self.assertTrue(usage.is_old(None, NOW, 30))
+
+    def test_reading_below_the_limit_is_not_old(self):
+        self.assertFalse(usage.is_old(self.snap(29), NOW, 30))
+
+    def test_reading_at_the_limit_is_old(self):
+        self.assertTrue(usage.is_old(self.snap(30), NOW, 30))
+        self.assertTrue(usage.is_old(self.snap(90), NOW, 30))
+
+
 if __name__ == "__main__":
     unittest.main()

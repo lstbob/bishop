@@ -43,6 +43,7 @@ export async function readConfig() {
     thresholds: {
       pauseAt: main.limits?.usage_pause_at ?? 0.7,
       warnAt: main.limits?.usage_warn_at ?? 0.6,
+      idleProbeMinutes: main.limits?.usage_idle_probe_minutes ?? 30,
     },
   };
 }
@@ -59,11 +60,11 @@ export const readUsage = (workdir) => readJson(path.join(workdir, 'usage.json'))
 
 export const readPause = (workdir) => readJson(path.join(workdir, 'pause.json'));
 
-export async function runBishop(args) {
+export async function runBishop(args, timeout = 60_000) {
   try {
     const { stdout, stderr } = await run('python3', ['-m', 'bishop', ...args], {
       cwd: BISHOP_DIR,
-      timeout: 60_000,
+      timeout,
     });
     return { ok: true, code: 0, output: `${stdout}${stderr}`.slice(-2000) };
   } catch (err) {

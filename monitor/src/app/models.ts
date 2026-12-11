@@ -83,6 +83,7 @@ export interface PauseState {
 export interface Thresholds {
   pauseAt: number;
   warnAt: number;
+  idleProbeMinutes: number;
 }
 
 export interface ControlResult {
