@@ -100,14 +100,13 @@ api = ["sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); [ -n \"$s
 ui = []
 timeout_sec = 3000
 infra_patterns = ["^stack-up: ", "^ci-prepare: "]
-env = { BISHOP_DEPLOY_ENV = "~/dev/tsqr/tsqr-deploy/.env" }
 
 [project.e2e.repos."tsqr-ui"]
 features_dir = "e2e/features"
 hint = "Playwright with playwright-bdd (Gherkin) in TypeScript in this repo: features in e2e/features, steps in e2e/steps, config playwright.config.ts. If the setup does not exist, create it. Tags: @ui and @REQ-n. Base URL from TSQR_UI_URL."
 api = []
 ui = ["npm ci --no-audit --no-fund", "npx bddgen && npx playwright test --grep @ui"]
-env = { BISHOP_DEPLOY_ENV = "~/dev/tsqr/tsqr-deploy/.env", E2E_UI = "1" }
+env = { E2E_UI = "1" }
 
 [project.e2e.repos."tsqr-deploy"]
 features_dir = "e2e/features"
@@ -131,7 +130,7 @@ features_dir = "e2e/features"
 hint = "Playwright with playwright-bdd (Gherkin) in TypeScript in this repo: features in e2e/features, steps in e2e/steps, config playwright.config.ts, script test:e2e = bddgen && playwright test. If the setup does not exist, create it. Tags: @ui and @REQ-n. Base URL from TSQR_SUPPORT_UI_URL. The app calls the API through the gateway."
 api = []
 ui = ["npm ci --no-audit --no-fund", "npx bddgen && npx playwright test --grep @ui"]
-env = { BISHOP_DEPLOY_ENV = "~/dev/tsqr/tsqr-deploy/.env", E2E_UI = "1" }
+env = { E2E_UI = "1" }
 
 [project.board]
 number = 4

@@ -253,7 +253,7 @@ class E2ETests(unittest.TestCase):
         ui = e2e_for(p, "tsqr-ui")
         self.assertEqual((ui.api, ui.features_dir), ([], "e2e/features"))
         self.assertEqual(ui.env["E2E_UI"], "1")
-        self.assertIn("BISHOP_DEPLOY_ENV", ui.env)
+        self.assertNotIn("BISHOP_DEPLOY_ENV", ui.env)
         self.assertEqual(ui.up, p.e2e.up)
         self.assertEqual(e2e_for(p, "tsqr-domain").enabled, False)
 
@@ -441,6 +441,16 @@ class NotifyTests(unittest.TestCase):
                     mock.patch.object(pipeline.notify, "send") as send:
                 f._handle_stop(ctx, Stop("needs_human", "why"))
             send.assert_not_called()
+
+
+class TsqrProjectFileTests(unittest.TestCase):
+    def test_e2e_does_not_pin_a_deploy_env_file(self):
+        import tomllib
+        data = tomllib.loads((ROOT / "projects" / "tsqr.toml").read_text())
+        e2e = data["project"][0]["e2e"] if isinstance(data["project"], list) else data["project"]["e2e"]
+        self.assertNotIn("BISHOP_DEPLOY_ENV", e2e.get("env", {}))
+        for name, repo in e2e["repos"].items():
+            self.assertNotIn("BISHOP_DEPLOY_ENV", repo.get("env", {}), name)
 
 
 class LimitsConfigTests(unittest.TestCase):
