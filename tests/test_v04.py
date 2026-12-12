@@ -253,7 +253,7 @@ class E2ETests(unittest.TestCase):
         ui = e2e_for(p, "tsqr-ui")
         self.assertEqual((ui.api, ui.features_dir), ([], "e2e/features"))
         self.assertEqual(ui.env["E2E_UI"], "1")
-        self.assertIn("BISHOP_DEPLOY_ENV", ui.env)
+        self.assertNotIn("BISHOP_DEPLOY_ENV", ui.env)
         self.assertEqual(ui.up, p.e2e.up)
         self.assertEqual(e2e_for(p, "tsqr-domain").enabled, False)
 
