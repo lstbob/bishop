@@ -7,6 +7,7 @@ from datetime import datetime
 from bishop import gates, gh, gitops, state
 from bishop.graph import Stop
 from bishop.stages import converge
+from bishop.stages import gates as gate_stage
 
 
 def _failure_detail(ctx, failed: list[str]) -> str:
@@ -107,6 +108,7 @@ def fix(f, ctx) -> str:
         converge.loop(
             f, ctx, "CI failure", "CI failed. Failed job log tail:\n```\n" + logs + "\n```", 2, "ci"
         )
+        gate_stage.check_branch(ctx, repo, ctx.writable()[repo])
         gitops.push(ctx.writable()[repo], ctx.branch_for(repo))
     finally:
         ctx.focus = ""

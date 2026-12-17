@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from bishop import graph, publish
+from bishop import gh, graph, publish
 from bishop.state import RunState
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
@@ -88,3 +88,10 @@ class PublishTest(unittest.TestCase):
             ctx = SimpleNamespace(st=RunState("o", "r", 1), rd=Path(d), entered_at=0.0)
             g.run(f, ctx, on_step=lambda: steps.append(1))
         self.assertEqual(len(steps), 2)
+
+
+class CleanCommentTest(unittest.TestCase):
+    def test_create_comment_redacts_the_body(self):
+        with mock.patch.object(gh, "_gh", return_value='{"id": 1}') as run:
+            gh.create_comment("o", "r", 1, "key ghp_" + "a" * 36)
+        self.assertNotIn("ghp_", run.call_args.kwargs["input"])

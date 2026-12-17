@@ -1,6 +1,7 @@
 """GitHub access through the gh CLI."""
 from __future__ import annotations
 
+import functools
 import json
 import re
 from dataclasses import dataclass
@@ -175,10 +176,15 @@ def comment(owner: str, repo: str, number: int, body: str) -> None:
     _gh(["issue", "comment", str(number), "-R", f"{owner}/{repo}", "--body-file", "-"], input=_clean(body))
 
 
+@functools.lru_cache(maxsize=None)
+def repo_visibility(owner: str, repo: str) -> str:
+    return _gh(["repo", "view", f"{owner}/{repo}", "--json", "visibility", "-q", ".visibility"]).strip().upper()
+
+
 def create_comment(owner: str, repo: str, number: int, body: str) -> int:
     out = _gh(
         ["api", f"repos/{owner}/{repo}/issues/{number}/comments", "--input", "-"],
-        input=json.dumps({"body": body}),
+        input=json.dumps({"body": _clean(body)}),
     )
     return int(json.loads(out)["id"])
 
@@ -186,7 +192,7 @@ def create_comment(owner: str, repo: str, number: int, body: str) -> int:
 def update_comment(owner: str, repo: str, comment_id: int, body: str) -> None:
     _gh(
         ["api", "-X", "PATCH", f"repos/{owner}/{repo}/issues/comments/{comment_id}", "--input", "-"],
-        input=json.dumps({"body": body}),
+        input=json.dumps({"body": _clean(body)}),
     )
 
 
@@ -195,7 +201,7 @@ def create_pr(
 ) -> int:
     args = [
         "pr", "create", "-R", f"{owner}/{repo}", "--head", head, "--base", base,
-        "--title", title, "--body-file", "-",
+        "--title", _clean(title), "--body-file", "-",
     ]
     if draft:
         args.append("--draft")
@@ -321,7 +327,7 @@ def board_set_status(
 
 
 def create_issue(owner: str, repo: str, title: str, body: str, labels: list[str]) -> str:
-    args = ["issue", "create", "-R", f"{owner}/{repo}", "--title", title, "--body-file", "-"]
+    args = ["issue", "create", "-R", f"{owner}/{repo}", "--title", _clean(title), "--body-file", "-"]
     for label in labels:
         args += ["--label", label]
     return _gh(args, input=_clean(body)).strip()

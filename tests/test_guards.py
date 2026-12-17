@@ -36,8 +36,10 @@ class GuardTest(unittest.TestCase):
         diff = "+++ b/tests/FooTests.cs\n+var t = \"ghp_" + "a" * 36 + "\";\n"
         self.assertEqual(guards.static_checks(diff, Project("p", "o", ["r"])), ["secret: tests/FooTests.cs"])
 
-    def test_loose_pattern_is_skipped_in_a_test_file(self):
+    def test_loose_pattern_is_reported_in_a_test_file(self):
         diff = "+++ b/tests/FooTests.cs\n+password = \"hunter2hunter2\"\n"
+        self.assertEqual(guards.static_checks(diff, Project("p", "o", ["r"])), ["secret: tests/FooTests.cs"])
+        diff = "+++ b/tests/FooTests.cs\n+password = \"fake-password-1\"\n"
         self.assertEqual(guards.static_checks(diff, Project("p", "o", ["r"])), [])
         diff = "+++ b/src/a.py\n+password = \"hunter2hunter2\"\n"
         self.assertEqual(guards.static_checks(diff, Project("p", "o", ["r"])), ["secret: src/a.py"])
@@ -166,6 +168,36 @@ class PrBodyTest(unittest.TestCase):
         self.assertIn("Part of o/r#7", body)
         self.assertIn("Companion PR: o/r#8", body)
         self.assertIn("- `a/x.feature`", body)
+
+
+class SecretScanTest(unittest.TestCase):
+    def test_secret_hits_ignores_fake_value(self):
+        diff = "+++ b/src/a.py\n+password = \"example-pass-1\"\n"
+        self.assertEqual(guards.secret_hits(diff), [])
+
+    def test_size_hits_is_empty_when_max_is_zero(self):
+        diff = "+++ b/a.py\n" + "+x\n" * 50
+        self.assertEqual(guards.size_hits(diff, 0), [])
+        self.assertEqual(len(guards.size_hits(diff, 10)), 1)
+
+    def test_branch_hits_reports_a_secret_in_the_branch(self):
+        with tempfile.TemporaryDirectory() as d:
+            wt = Path(d)
+
+            def git(*args):
+                subprocess.run(["git", "-C", d, *args], check=True, capture_output=True)
+
+            git("init", "-b", "main")
+            git("config", "user.email", "t@t")
+            git("config", "user.name", "t")
+            (wt / "a.txt").write_text("one\n")
+            git("add", "-A")
+            git("commit", "-m", "init")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            (wt / "k.txt").write_text("key AKIAABCDEFGHIJKLMNOP\n")
+            git("add", "-A")
+            git("commit", "-m", "key")
+            self.assertEqual(guards.branch_hits(wt, "main", Project("p", "o", ["r"])), ["secret: k.txt"])
 
 
 if __name__ == "__main__":

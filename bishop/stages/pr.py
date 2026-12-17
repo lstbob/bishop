@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from bishop import gh, gitops, globs, guards, prbody, shell, state
+from bishop.stages import gates as gate_stage
 from bishop.values import all_entries
 
 
@@ -21,6 +22,7 @@ def pr_title(issue_title: str, commit_subject: str, number: int) -> str:
 def _open(f, ctx, repo: str, wt, title: str, body: str) -> int:
     st = ctx.st
     branch = ctx.branch_for(repo)
+    gate_stage.check_branch(ctx, repo, wt)
     gitops.push(wt, branch)
     return gh.find_pr(st.owner, repo, branch) or gh.create_pr(
         st.owner, repo, branch, ctx.base_for(repo), title=title, body=body, draft=False

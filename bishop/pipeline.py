@@ -281,7 +281,7 @@ class Factory:
             next=notify.next_step(title_stage, ref), links=self._links(ctx), text=st.stop_text,
             where=f"node `{st.node}` · stage `{st.stage}`",
         )
-        notify.send(self.cfg, event, notify.stop_title(ref, title_stage, reason), body, self._log_plain, self.now())
+        notify.send(self.cfg, event, notify.stop_title(ref, title_stage, reason), body, self._log_plain, self.now(), ref=ref)
 
     def _links(self, ctx: Ctx) -> list[str]:
         st = ctx.st
@@ -301,9 +301,20 @@ class Factory:
                     continue
                 base = ctx.base_for(repo)
                 if gitops.has_changes(wt):
+                    shell.run(["git", "-C", str(wt), "add", "-A"])
+                    staged = shell.run(["git", "-C", str(wt), "diff", "--cached"]).stdout
+                    hits = guards.secret_hits(staged) + guards.size_hits(staged, ctx.project.max_diff_lines) + guards.gitleaks_hits(wt)
+                    if hits:
+                        shell.run(["git", "-C", str(wt), "reset", "-q"])
+                        self._log(st, f"WIP push skipped in {repo}: {'; '.join(hits[:3])}")
+                        continue
                     gitops.commit_all(wt, f"WIP: stopped at {st.node or 'unknown'}", short, self.cfg.commit_trailer)
                 ahead = shell.run(["git", "-C", str(wt), "rev-list", "--count", f"origin/{base}..HEAD"]).stdout
                 if int(ahead.strip() or 0) == 0:
+                    continue
+                hits = guards.branch_hits(wt, base, ctx.project)
+                if hits:
+                    self._log(st, f"WIP push skipped in {repo}: {'; '.join(hits[:3])}")
                     continue
                 branch = ctx.branch_for(repo)
                 gitops.push(wt, branch)
@@ -346,7 +357,7 @@ class Factory:
         if stop.reason.startswith(PAUSED_PREFIX):
             self._finish_pause(ctx, stop.reason[len(PAUSED_PREFIX):])
             return
-        if stop.stage == "needs_human" and not ctx.spec_only:
+        if stop.stage == "needs_human" and not ctx.spec_only and stop.publish_work:
             self._push_wip(ctx)
         if not ctx.spec_only:
             if stop.stage == "waiting" and st.resume_after:

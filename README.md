@@ -254,13 +254,13 @@ Other commands:
 
 ## Notifications
 
-The `[notify]` table in the main config sets who gets a message. `on` lists the events: `failed`, `circuit_open`, `daily_budget`, `done`, `review_needed`, `waiting_limit`, `improve_pr`, `improve_merged`. bishop starts the workflow `.github/workflows/notify.yml` of `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. A `needs_human` stop sends no notification: bishop writes the stop comment on the issue and adds the label `bishop:needs-human`. `command` is an optional shell hook. It gets `BISHOP_NOTIFY_TITLE`, `BISHOP_NOTIFY_BODY` and the body on stdin. bishop does not send the same event for the same run twice in 24 hours. Run `bishop notify-test` to test the setup.
+The `[notify]` table in the main config sets who gets a message. `on` lists the events: `failed`, `circuit_open`, `daily_budget`, `done`, `review_needed`, `waiting_limit`, `improve_pr`, `improve_merged`. bishop starts the workflow `.github/workflows/notify.yml` of `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. A `needs_human` stop sends no notification: bishop writes the stop comment on the issue and adds the label `bishop:needs-human`. `command` is an optional shell hook. It gets `BISHOP_NOTIFY_TITLE`, `BISHOP_NOTIFY_BODY` and the body on stdin. bishop does not send the same event for the same run twice in 24 hours. Run `bishop notify-test` to test the setup. `detail` sets what an alert holds. `minimal` (the default) sends only the event and the issue reference. `full` adds the reason, the links, the run folder and the log tail. bishop masks secrets in each title and body.
 
 When bishop does not merge a PR (a file matches `review_paths`, or `auto_merge` is off), it sends `review_needed` with the reason, the held files, and the links. bishop opens PRs with your GitHub account, so GitHub itself does not notify you about them. After you merge, the watcher releases (with `auto_release`) and closes the issue. A PR closed without a merge ends the run.
 
 bishop sends `done` when a run finishes, only if `on` lists `done`. The cloud config lists `done`, so each successful cloud run sends an email. The workflow closes a `done` alert issue at once, so it does not stay open.
 
-A stop reason is one short line. The full text of the agent goes into a folded `Full text` block in the issue comment and in the alert. The comment links the PRs and the last CI run. If a run stops before it has a PR, bishop commits the work so far, pushes the branch, and opens a draft PR with the label `bishop:needs-human`.
+A stop reason is one short line. The full text of the agent goes into a folded `Full text` block in the issue comment and in the alert. The comment links the PRs and the last CI run. If a run stops before it has a PR, bishop commits the work so far, pushes the branch, and opens a draft PR with the label `bishop:needs-human`. bishop does not push after a secret or size stop, and it scans the work for secrets before the WIP push. Before each push, bishop scans the full branch diff against the base branch for secrets and size.
 
 The `[project.graph]` table changes the graph. The example skips the spec gate and adds a license check after converge.
 
@@ -282,7 +282,7 @@ When one signature repeats `min_count` times in `min_refs` or more issues within
 4. bishop commits, pushes, and opens the PR. Without `verify` commands, the PR is a draft. bishop never merges these PRs.
 5. bishop sends `improve_pr` when it opens the PR and `improve_merged` when a person merges it. Add both events to `[notify] on` to get an email.
 
-If the diagnosis finds no safe fix, bishop records `no_fix` and does not try again within the window. After a merged or closed PR, only new failures count. bishop tries `max_attempts` times for each signature.
+If the diagnosis finds no safe fix, bishop records `no_fix` and does not try again within the window. After a merged or closed PR, only new failures count. bishop tries `max_attempts` times for each signature. If a failure comes from a private repository, bishop opens the improve issue only in a repository that is not public.
 
 A fix never weakens a test, a gate, a review, a limit, or a security check.
 

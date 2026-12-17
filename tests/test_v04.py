@@ -375,7 +375,7 @@ class NotifyTests(unittest.TestCase):
 
     def test_gh_args_and_dedup(self):
         with tempfile.TemporaryDirectory() as d:
-            cfg = self.cfg(d)
+            cfg = self.cfg(d, detail="full")
             proc = SimpleNamespace(returncode=0, stdout="", stderr="")
             with mock.patch.object(notify.shell, "run", return_value=proc) as run:
                 self.assertTrue(notify.send(cfg, "failed", "T", "B" * 70000, now=NOW))
@@ -400,7 +400,7 @@ class NotifyTests(unittest.TestCase):
 
     def test_body_is_redacted(self):
         with tempfile.TemporaryDirectory() as d:
-            cfg = self.cfg(d)
+            cfg = self.cfg(d, detail="full")
             good = SimpleNamespace(returncode=0, stdout="", stderr="")
             with mock.patch.object(notify.shell, "run", return_value=good) as run:
                 notify.send(cfg, "failed", "T", "key ghp_" + "a" * 36, now=NOW)
@@ -418,7 +418,7 @@ class NotifyTests(unittest.TestCase):
 
     def test_command_hook_env(self):
         with tempfile.TemporaryDirectory() as d:
-            cfg = SimpleNamespace(workdir=Path(d), notify=Notify(command="cat"))
+            cfg = SimpleNamespace(workdir=Path(d), notify=Notify(command="cat", detail="full"))
             proc = SimpleNamespace(returncode=0, stdout="", stderr="")
             with mock.patch.object(notify.shell, "run", return_value=proc) as run:
                 self.assertTrue(notify.send(cfg, "failed", "Title", "Body", now=NOW))
@@ -458,6 +458,26 @@ class LimitsConfigTests(unittest.TestCase):
         self.assertEqual(Limits().limit_fallback_wait_minutes, 60)
         self.assertEqual(Limits().max_security_rounds, 2)
         self.assertIn("security", load_config(ROOT / "bishop.example.toml").models.tiers["simple"])
+
+
+class NotifyDetailTests(unittest.TestCase):
+    def send(self, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = SimpleNamespace(workdir=Path(d), notify=Notify(command="cat", **kw))
+            proc = SimpleNamespace(returncode=0, stdout="", stderr="")
+            with mock.patch.object(notify.shell, "run", return_value=proc) as run:
+                notify.send(cfg, "failed", "Title ghp_" + "a" * 36, "Original body", now=NOW, ref="o/r#1")
+            return run.call_args.kwargs
+
+    def test_minimal_alert_has_no_original_text(self):
+        kwargs = self.send()
+        self.assertEqual(kwargs["env"]["BISHOP_NOTIFY_TITLE"], "bishop: failed o/r#1")
+        self.assertNotIn("Original body", kwargs["input"])
+
+    def test_full_alert_redacts_the_title(self):
+        kwargs = self.send(detail="full")
+        self.assertNotIn("ghp_", kwargs["env"]["BISHOP_NOTIFY_TITLE"])
+        self.assertIn("Original body", kwargs["input"])
 
 
 if __name__ == "__main__":
