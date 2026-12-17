@@ -139,7 +139,7 @@ class FinishTests(unittest.TestCase):
         st.models = {k: "m" for k in ("plan", "tests", "implement", "review", "fix")}
         project = SimpleNamespace(
             branching="gitflow", develop_branch="develop", default_branch="main", review_paths=[],
-            no_checks_repos=[],
+            no_checks_repos=[], version_files=[],
         )
         ctx = SimpleNamespace(st=st, project=project, rd=Path(tmp), writable=lambda: {})
         cfg = SimpleNamespace(
@@ -153,7 +153,7 @@ class FinishTests(unittest.TestCase):
             st, f, ctx = self.build(tmp, True, True)
             with mock.patch.object(finish, "gh") as gh, \
                     mock.patch.object(finish.release, "release", return_value="0.2.0"), \
-                    mock.patch.object(finish.gitops, "ensure_mirror", return_value=Path(tmp)), \
+                    mock.patch.object(release.gitops, "ensure_mirror", return_value=Path(tmp)), \
                     mock.patch.object(finish.state, "save"):
                 self.assertEqual(finish.run(f, ctx), "ok")
         gh.pr_ready.assert_called_once_with("o", "r", 5)
@@ -225,7 +225,7 @@ class FinishTests(unittest.TestCase):
             f.notify_run = mock.Mock()
             with mock.patch.object(finish, "gh"), \
                     mock.patch.object(finish.release, "release", return_value="0.2.0"), \
-                    mock.patch.object(finish.gitops, "ensure_mirror", return_value=Path(tmp)), \
+                    mock.patch.object(release.gitops, "ensure_mirror", return_value=Path(tmp)), \
                     mock.patch.object(finish.state, "save"):
                 finish.run(f, ctx)
         f.notify_run.assert_called_once_with(

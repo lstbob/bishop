@@ -170,6 +170,7 @@ class Factory:
         if retry and st.stage in ("failed", "needs_human") and st.node:
             st.advance(state.last_checkpoint(st), RESUMED_BY_USER)
             st.gates = []
+            state.reset_budgets(st)
             st.claimed = False
             self._log(st, f"retry from node {st.node}")
         if st.stage in state.TERMINAL and not fresh:
@@ -773,6 +774,7 @@ class Factory:
             st.claimed = False
             st.resume_after = ""
             st.gates = []
+            state.reset_budgets(st)
             if approve_push:
                 st.push_approved = {**st.push_approved, **st.push_pending}
                 st.push_pending = {}
