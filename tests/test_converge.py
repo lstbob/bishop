@@ -186,6 +186,40 @@ class ConvergeTest(unittest.TestCase):
                 h.run(kind="ci")
         self.assertEqual(caught.exception.reason, "the fix produced no changes")
 
+    def test_test_issues_repair_counts_as_progress(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Harness(d, [entry(gate="e2e-api"), None])
+            h.ctx.st.impl = {"status": "done"}
+            h.ctx.st.gates = [entry(gate="e2e-api")]
+            repaired = []
+            h.hashes = lambda ctx: "after" if repaired else "before"
+            patches = h.patches()
+            for p in patches:
+                p.start()
+            try:
+                with mock.patch.object(
+                    converge, "_agent",
+                    lambda *a: {"summary": "s", "next_steps": "n", "test_issues": [{"file": "a.feature", "reason": "r"}]},
+                ), mock.patch.object(
+                    converge.tests_first, "tamper_step", lambda f, c, data: repaired.append(data["test_issues"]) or [],
+                ):
+                    result = converge.loop(h.f, h.ctx, "unit gate failure", "x", 6, "implement")
+            finally:
+                for p in patches:
+                    p.stop()
+        self.assertEqual(result, "ok")
+        self.assertEqual(len(repaired), 1)
+
+    def test_fix_without_changes_and_without_test_issues_stops_as_no_progress(self):
+        with tempfile.TemporaryDirectory() as d:
+            h = Harness(d, [entry(gate="e2e-api")])
+            h.ctx.st.impl = {"status": "done"}
+            h.ctx.st.gates = [entry(gate="e2e-api")]
+            h.hashes = lambda ctx: "same"
+            with self.assertRaises(Stop) as caught:
+                h.run()
+        self.assertEqual(caught.exception.reason, "e2e-api gate: the fix made no progress")
+
     def test_review_commit_subject(self):
         with tempfile.TemporaryDirectory() as d:
             h = Harness(d, [None])

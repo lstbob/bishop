@@ -13,6 +13,7 @@ def _hashes(ctx) -> str:
     digest = hashlib.sha1()
     for wt in ctx.writable().values():
         digest.update(guards.state_hash(wt).encode())
+        digest.update(shell.run(["git", "-C", str(wt), "rev-parse", "HEAD"], check=False).stdout.encode())
     return digest.hexdigest()
 
 
@@ -88,6 +89,13 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
             st.impl = data
             if data.get("status") == "blocked":
                 raise Stop("needs_human", "implement: " + data.get("summary", ""))
+        reverted = tests_first.tamper_step(f, ctx, data)
+        if reverted:
+            f._log(st, "reverted changes to locked test files: " + ", ".join(reverted))
+            st.pending_comments.append(
+                "bishop reverted changes to locked test files: " + ", ".join(f"`{p}`" for p in reverted)
+                + ". A test change goes through `test_issues`."
+            )
         gates_pending = bool(st.tests_commit) and not st.gates
         if _hashes(ctx) == before and not gates_pending:
             if kind == "review":
@@ -99,13 +107,6 @@ def loop(f, ctx, trigger: str, findings: str, max_iter: int, kind: str) -> str:
                 "needs_human",
                 f"{last_gate} gate: the fix made no progress" if last_gate
                 else "implement produced no changes" if first else "the fix produced no changes",
-            )
-        reverted = tests_first.tamper_step(f, ctx, data)
-        if reverted:
-            f._log(st, "reverted changes to locked test files: " + ", ".join(reverted))
-            st.pending_comments.append(
-                "bishop reverted changes to locked test files: " + ", ".join(f"`{p}`" for p in reverted)
-                + ". A test change goes through `test_issues`."
             )
         entries, failed = gate_stage.gate_pass(f, ctx)
         st.gates = entries
