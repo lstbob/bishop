@@ -66,7 +66,7 @@ class UsageLimitFlowTests(unittest.TestCase):
     def test_call_stops_waiting_with_resume(self):
         with tempfile.TemporaryDirectory() as d:
             f = factory(d)
-            ctx = SimpleNamespace(st=RunState("o", "r", 7), rd=Path(d), wt=Path(d), writable=lambda: {})
+            ctx = SimpleNamespace(prepared=True, st=RunState("o", "r", 7), rd=Path(d), wt=Path(d), writable=lambda: {})
             limit = agent.UsageLimit(NOW + timedelta(hours=1), "m", "5-hour")
             with mock.patch.object(pipeline.prompts, "render", return_value="p"), \
                     mock.patch.object(f, "values", return_value={}), \
@@ -418,7 +418,7 @@ class NotifyTests(unittest.TestCase):
 
     def test_command_hook_env(self):
         with tempfile.TemporaryDirectory() as d:
-            cfg = SimpleNamespace(workdir=Path(d), notify=Notify(command="cat", detail="full"))
+            cfg = SimpleNamespace(workdir=Path(d), agent=SimpleNamespace(keep_env=[]), notify=Notify(command="cat", detail="full"))
             proc = SimpleNamespace(returncode=0, stdout="", stderr="")
             with mock.patch.object(notify.shell, "run", return_value=proc) as run:
                 self.assertTrue(notify.send(cfg, "failed", "Title", "Body", now=NOW))
@@ -463,7 +463,7 @@ class LimitsConfigTests(unittest.TestCase):
 class NotifyDetailTests(unittest.TestCase):
     def send(self, **kw):
         with tempfile.TemporaryDirectory() as d:
-            cfg = SimpleNamespace(workdir=Path(d), notify=Notify(command="cat", **kw))
+            cfg = SimpleNamespace(workdir=Path(d), agent=SimpleNamespace(keep_env=[]), notify=Notify(command="cat", **kw))
             proc = SimpleNamespace(returncode=0, stdout="", stderr="")
             with mock.patch.object(notify.shell, "run", return_value=proc) as run:
                 notify.send(cfg, "failed", "Title ghp_" + "a" * 36, "Original body", now=NOW, ref="o/r#1")

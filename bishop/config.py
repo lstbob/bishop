@@ -207,6 +207,7 @@ class Project:
     e2e: E2ECfg = field(default_factory=E2ECfg)
     graph: GraphCfg = field(default_factory=GraphCfg)
     no_checks_repos: list[str] = field(default_factory=list)
+    prepare: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -324,7 +325,7 @@ PROJECT_KEYS = {
     "name", "owner", "repos", "context_repos", "context_files", "default_branch",
     "skip_title_prefixes", "forbidden_added_patterns", "gate", "gates", "test_proof", "board",
     "skip_labels", "max_story_points", "max_diff_lines", "max_file_mb", "preset_extend", "spec", "e2e", "graph",
-    "branching", "develop_branch", "test_support_globs", "review_paths", "no_checks_repos",
+    "branching", "develop_branch", "test_support_globs", "review_paths", "no_checks_repos", "prepare",
 }
 
 
@@ -413,7 +414,7 @@ def _parse_project(data: dict, base: Path) -> Project:
             "name", "owner", "repos", "context_repos", "default_branch",
             "skip_title_prefixes", "forbidden_added_patterns", "skip_labels",
             "max_story_points", "max_diff_lines", "max_file_mb", "preset_extend", "branching", "develop_branch",
-            "test_support_globs", "review_paths", "no_checks_repos",
+            "test_support_globs", "review_paths", "no_checks_repos", "prepare",
         )
         if key in data
     }

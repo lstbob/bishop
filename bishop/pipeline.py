@@ -48,6 +48,7 @@ class Ctx:
     spec_only: bool = False
     focus: str = ""
     entered_at: float = 0.0
+    prepared: bool = False
 
     @property
     def wt(self) -> Path:
@@ -500,10 +501,15 @@ class Factory:
             raise Stop("waiting", PAUSED_PREFIX + gate.reason)
         if self.daily_budget_used():
             raise Stop("waiting", f"the daily budget of ${self.cfg.max_cost_usd_per_day:.2f} is used")
+        from bishop.stages import workspace
+
+        workspace.prepare(self, ctx)
         keep = bool(session) and self.cfg.agent.reuse_session
         before = {}
         if read_only:
-            before = {repo: set(guards.changed_paths(wt)) for repo, wt in ctx.writable().items() if wt is not None and wt.exists()}
+            before = {
+                repo: guards.snapshot(wt) for repo, wt in ctx.writable().items() if wt is not None and wt.exists()
+            }
         prior = (ctx.st.sessions.get(session) or {}) if keep else {}
         try:
             result = agent.call(
@@ -523,13 +529,10 @@ class Factory:
         except agent.AgentError:
             self._check_stop(ctx)
             raise
-        for repo, paths in before.items():
-            wt = ctx.writable()[repo]
-            new = sorted(set(guards.changed_paths(wt)) - paths)
-            if new:
-                guards.revert_paths(
-                    wt, new, lambda m: self._log(ctx.st, m), what=f"change by the read-only {role} agent",
-                )
+        for repo, tree in before.items():
+            guards.restore_snapshot(
+                ctx.writable()[repo], tree, lambda m: self._log(ctx.st, m), what=f"change by the read-only {role} agent",
+            )
         if result.usage:
             usage.save_snapshot(self.cfg.workdir, result.usage)
         self._check_stop(ctx)

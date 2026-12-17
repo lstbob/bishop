@@ -8,6 +8,13 @@ from pathlib import Path
 
 from bishop import shell
 
+UNSAFE_GIT_KEY = re.compile(
+    r"^(credential\..*|core\.(hookspath|fsmonitor|sshcommand|pager|editor|askpass|gitproxy|worktree)"
+    r"|include\..*|includeif\..*|url\..*|filter\..*|diff\..*\.(textconv|command)|merge\..*\.driver"
+    r"|http\..*|protocol\..*|extensions\.worktreeconfig|sequence\.editor|gpg\..*"
+    r"|remote\..*\.(pushurl|receivepack|uploadpack|proxy|vcs))$"
+)
+
 _locks: dict[str, threading.Lock] = {}
 _guard = threading.Lock()
 
@@ -21,13 +28,39 @@ def mirror_path(workdir: Path, owner: str, repo: str) -> Path:
     return workdir / "mirrors" / owner / repo
 
 
+def sanitize(path: Path) -> None:
+    """Remove hooks and config keys that run commands or redirect remotes from a clone."""
+    proc = shell.run(["git", "-C", str(path), "rev-parse", "--git-common-dir"], check=False)
+    if proc.returncode != 0:
+        return
+    common = Path(proc.stdout.strip())
+    if not common.is_absolute():
+        common = (path / common).resolve()
+    config = common / "config"
+    if config.is_file():
+        names = shell.run(["git", "config", "--file", str(config), "--name-only", "--list"]).stdout.split()
+        for name in sorted(set(names)):
+            if UNSAFE_GIT_KEY.match(name.lower()):
+                shell.run(["git", "config", "--file", str(config), "--unset-all", name], check=False)
+        parts = common.parts
+        if len(parts) >= 4 and parts[-1] == ".git" and parts[-4] == "mirrors":
+            shell.run(["git", "config", "--file", str(config), "remote.origin.url",
+                       f"https://github.com/{parts[-3]}/{parts[-2]}.git"])
+    hooks = common / "hooks"
+    if hooks.is_dir():
+        shutil.rmtree(hooks)
+        hooks.mkdir()
+
+
 def ensure_mirror(workdir: Path, owner: str, repo: str) -> Path:
     path = mirror_path(workdir, owner, repo)
     with repo_lock(str(path)):
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             shell.run(["git", "clone", f"https://github.com/{owner}/{repo}.git", str(path)])
+            sanitize(path)
         else:
+            sanitize(path)
             shell.run(["git", "-C", str(path), "fetch", "origin", "--prune"])
     return path
 
@@ -80,6 +113,7 @@ def has_changes(wt: Path) -> bool:
 
 
 def commit_all(wt: Path, subject: str, body: str, trailer: str) -> str:
+    sanitize(wt)
     shell.run(["git", "-C", str(wt), "add", "-A"])
     parts = [subject]
     if body.strip():
@@ -94,11 +128,13 @@ def head_sha(wt: Path) -> str:
 
 
 def push(wt: Path, branch: str) -> None:
+    sanitize(wt)
     shell.run(["git", "-C", str(wt), "push", "-u", "origin", branch])
 
 
 def adopt_remote(wt: Path, branch: str) -> str:
     """Take new commits from origin/<branch> into the worktree: none, updated or conflict."""
+    sanitize(wt)
     if shell.run(["git", "-C", str(wt), "fetch", "origin", branch], check=False).returncode != 0:
         return "none"
     remote = f"origin/{branch}"

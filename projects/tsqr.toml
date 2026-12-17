@@ -17,6 +17,7 @@ review_paths = [
   "infra/**", "e2e/seed/**", "**/appsettings*.json",
 ]
 no_checks_repos = ["tsqr-common", "tsqr-domain", "tsqr-sdlc", "tsqr-e2e"]
+prepare = ["if [ -f nuget.config ]; then dotnet restore --verbosity quiet; fi"]
 forbidden_added_patterns = ["TODO", "FIXME"]
 
 [[project.gate]]

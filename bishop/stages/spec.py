@@ -5,14 +5,14 @@ from bishop.config import TIER_ROLES
 
 import json
 
-from bishop import agent
+from bishop import agent, prompts
 from bishop.graph import Stop
 
 
 def _suffix(ctx) -> str:
     st, parts = ctx.st, ""
     if st.spec_feedback:
-        parts += "\n\n## Feedback from a human\n\n" + st.spec_feedback
+        parts += "\n\n## Feedback from a human\n\n" + prompts.untrusted("human-feedback", st.spec_feedback)
     if st.lint_errors:
         parts += (
             "\n\n## Lint errors from bishop\n\n" + "\n".join(f"- {e}" for e in st.lint_errors)

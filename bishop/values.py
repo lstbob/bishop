@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from bishop import context as context_mod
-from bishop import prbody, review, speclint
+from bishop import prbody, prompts, review, speclint
 
 NO_E2E_HINT = "No e2e suite is configured. Write the features anyway; they document the acceptance."
 
@@ -30,8 +30,8 @@ def prompt_values(f, ctx, **extra: str) -> dict[str, str]:
         "owner": st.owner,
         "repo": st.repo,
         "number": str(st.number),
-        "issue_title": ctx.issue.title if ctx.issue else "",
-        "issue_body": ctx.issue.body if ctx.issue else "",
+        "issue_title": prompts.untrusted("issue-title", ctx.issue.title) if ctx.issue else "",
+        "issue_body": prompts.untrusted("issue-body", ctx.issue.body) if ctx.issue else "",
         "branch": st.branch,
         "base": ctx.base,
         "run_dir": str(ctx.rd),

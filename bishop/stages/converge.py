@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 
-from bishop import shell, agent, gates, gitops, guards, review, state
+from bishop import shell, agent, gates, gitops, guards, prompts, review, state
 from bishop.graph import Stop
 from bishop.stages import gates as gate_stage
 from bishop.stages import tests_first
@@ -55,10 +55,10 @@ def _commit(f, ctx, subject: str, body: str) -> None:
 def failure_findings(failed: dict) -> str:
     text = f"The {failed['gate']} gate failed. Command `{failed['cmd']}` exited with {failed['code']}."
     if failed.get("excerpt"):
-        text += f"\n\nError lines that bishop found in the output:\n```\n{failed['excerpt']}\n```"
+        text += f"\n\nError lines that bishop found in the output:\n{prompts.untrusted('gate-errors', failed['excerpt'])}"
     if failed.get("service_logs"):
-        text += f"\n\nWarnings and errors from the service logs:\n```\n{failed['service_logs']}\n```"
-    text += f"\n\nOutput tail:\n```\n{shell.tail(failed.get('tail', ''), 60)}\n```"
+        text += f"\n\nWarnings and errors from the service logs:\n{prompts.untrusted('service-logs', failed['service_logs'])}"
+    text += f"\n\nOutput tail:\n{prompts.untrusted('gate-output', shell.tail(failed.get('tail', ''), 60))}"
     if failed["gate"].startswith("e2e"):
         text += "\n\nThe e2e gate starts the full stack; you cannot run it. Fix the cause from the log."
     return text

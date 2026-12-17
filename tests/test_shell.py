@@ -13,6 +13,11 @@ def alive(seconds: str) -> bool:
 
 
 class ShellTests(unittest.TestCase):
+    def test_run_shell_is_not_a_login_shell(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, _ = shell.run_shell("shopt -q login_shell", Path(tmp), timeout=5)
+            self.assertEqual(code, 1)
+
     def test_timeout_kills_the_process_group(self):
         with tempfile.TemporaryDirectory() as tmp:
             start = time.time()
