@@ -360,6 +360,10 @@ def edit_pr_body(owner: str, repo: str, pr: int, body: str) -> None:
     _gh(["pr", "edit", str(pr), "-R", f"{owner}/{repo}", "--body-file", "-"], input=_clean(body))
 
 
+def edit_pr(owner: str, repo: str, pr: int, title: str, body: str) -> None:
+    _gh(["pr", "edit", str(pr), "-R", f"{owner}/{repo}", "--title", _clean(title), "--body-file", "-"], input=_clean(body))
+
+
 def issue_comments(owner: str, repo: str, number: int) -> list[dict]:
     out = _gh(["issue", "view", str(number), "-R", f"{owner}/{repo}", "--json", "comments"])
     return json.loads(out).get("comments", [])

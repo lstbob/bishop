@@ -252,7 +252,7 @@ Other commands:
 - `bishop usage [--refresh]` shows the usage windows and the pause state.
 - `bishop pause` pauses bishop until `bishop approve`. After a manual pause, `bishop approve` only removes that pause. The usage pause at `usage_pause_at` stays active.
 - `bishop stop OWNER/REPO#N` stops one run. The run goes to `needs_human`. Continue it with `bishop run --retry OWNER/REPO#N`.
-- `bishop resume OWNER/REPO#N` queues a run in `needs_human` or `failed` again. The watcher continues it from its last step.
+- `bishop resume OWNER/REPO#N` queues a run in `needs_human` or `failed` again. The watcher continues it from its last step. A retry or a resume gives the run a new time budget and new round counters for the step where it stopped.
 
 `max_parallel` must be 1, 2, or 3.
 
@@ -261,6 +261,8 @@ Other commands:
 The `[notify]` table in the main config sets who gets a message. `on` lists the events: `failed`, `circuit_open`, `daily_budget`, `done`, `review_needed`, `waiting_limit`, `improve_pr`, `improve_merged`. bishop starts the workflow `.github/workflows/notify.yml` of `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. A `needs_human` stop sends no notification: bishop writes the stop comment on the issue and adds the label `bishop:needs-human`. `command` is an optional shell hook. It gets `BISHOP_NOTIFY_TITLE`, `BISHOP_NOTIFY_BODY` and the body on stdin. bishop does not send the same event for the same run twice in 24 hours. Run `bishop notify-test` to test the setup. `detail` sets what an alert holds. `minimal` (the default) sends only the event and the issue reference. `full` adds the reason, the links, the run folder and the log tail. bishop masks secrets in each title and body.
 
 When bishop does not merge a PR (a file matches `review_paths`, or `auto_merge` is off), it sends `review_needed` with the reason, the held files, and the links. bishop opens PRs with your GitHub account, so GitHub itself does not notify you about them. After you merge, the watcher releases (with `auto_release`) and closes the issue. A PR closed without a merge ends the run.
+
+bishop reads the release version from the project files that the project table lists in `version_files` (glob patterns, for example `["src/**/*.csproj"]`). It reads `<Version>` in `.csproj`, `.fsproj` or `.props` files, and `version` in `pyproject.toml` or `package.json`. If the files and the newest `v*` tag show the same version, bishop raises the patch number and commits the change on the release branch. If the files show a higher version, bishop releases that version. If they show a lower version, or the files disagree, bishop stops the release. Without `version_files`, bishop uses the newest `v*` tag. A retry continues the release with the repos that are not released yet.
 
 bishop sends `done` when a run finishes, only if `on` lists `done`. The cloud config lists `done`, so each successful cloud run sends an email. The workflow closes a `done` alert issue at once, so it does not stay open.
 

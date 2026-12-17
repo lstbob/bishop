@@ -14,14 +14,14 @@ def _model(f, st) -> str:
 
 def run(f, ctx) -> str:
     st, cfg = ctx.st, f.cfg
-    st.security_round += 1
-    n = st.security_round
+    n = st.security_round + 1
     f._log(st, f"security review round {n}")
     result = f.call(
         ctx, role="security", model=_model(f, st), prompt="security",
         schema=agent.SECURITY_SCHEMA, log_name=f"security-{n}", read_only=True,
         extra={"round": str(n)},
     )
+    st.security_round = n
     kept, dropped = rules.filter_findings(result.data.get("findings", []), changed_files(ctx))
     data = {**result.data, "findings": kept}
     st.security_reviews.append(data)

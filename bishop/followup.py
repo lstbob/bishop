@@ -1,7 +1,7 @@
 """Follow-up for runs that wait for a person to merge their PRs."""
 from __future__ import annotations
 
-from bishop import gh, gitops, notify, release, siblings, state
+from bishop import gh, notify, release, siblings, state
 from bishop.state import RunState
 
 
@@ -27,18 +27,7 @@ def _release(cfg, st: RunState) -> dict[str, str]:
     project = cfg.project_for(st.owner, st.repo)
     if project.branching != "gitflow":
         return released
-    for repo in st.prs:
-        mirror = gitops.ensure_mirror(cfg.workdir, st.owner, repo)
-        version = release.release(
-            st.owner, repo, mirror, project.develop_branch, project.default_branch,
-            timeout_sec=cfg.limits.ci_timeout_sec,
-            poll_sec=cfg.limits.ci_poll_sec,
-            grace_sec=cfg.limits.ci_appear_grace_sec,
-            allow_no_checks=repo in project.no_checks_repos,
-        )
-        if version:
-            released[repo] = version
-    return released
+    return release.release_run(cfg, st, project)
 
 
 def _check_one(factory, st: RunState) -> None:
@@ -63,12 +52,19 @@ def _check_one(factory, st: RunState) -> None:
     except Exception as exc:
         factory._log_plain(f"follow-up {ref}: release failed: {exc}")
         st.awaiting_merge = False
+        st.node = "finish"
+        st.advance("needs_human", f"release failed: {exc}")
         state.save(st, rd)
         _send(
             factory, st, "failed", f"bishop: {ref} release failed after merge", str(exc),
             "Release develop into main by hand.",
         )
-        gh.comment(st.owner, st.repo, st.number, f"**bishop could not release:** {exc}")
+        gh.edit_labels(st.owner, st.repo, st.number, ["bishop:needs-human"], ["bishop:ready"])
+        gh.comment(
+            st.owner, st.repo, st.number,
+            f"**bishop could not release:** {exc}\n\nFix the cause, then add the label `bishop:retry`. "
+            "bishop continues with the repos that are not released yet.",
+        )
         return
     for repo, pr in st.prs.items():
         gh.edit_labels(st.owner, repo, pr, ["bishop:merged"], ["bishop:ready"])

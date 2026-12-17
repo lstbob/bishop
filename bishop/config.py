@@ -209,6 +209,7 @@ class Project:
     no_checks_repos: list[str] = field(default_factory=list)
     prepare: list[str] = field(default_factory=list)
     review_defaults: bool = True
+    version_files: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -334,7 +335,7 @@ PROJECT_KEYS = {
     "skip_title_prefixes", "forbidden_added_patterns", "gate", "gates", "test_proof", "board",
     "skip_labels", "max_story_points", "max_diff_lines", "max_file_mb", "preset_extend", "spec", "e2e", "graph",
     "branching", "develop_branch", "test_support_globs", "review_paths", "no_checks_repos", "prepare",
-    "review_defaults",
+    "review_defaults", "version_files",
 }
 
 
@@ -423,7 +424,7 @@ def _parse_project(data: dict, base: Path) -> Project:
             "name", "owner", "repos", "context_repos", "default_branch",
             "skip_title_prefixes", "forbidden_added_patterns", "skip_labels",
             "max_story_points", "max_diff_lines", "max_file_mb", "preset_extend", "branching", "develop_branch",
-            "test_support_globs", "review_paths", "no_checks_repos", "prepare", "review_defaults",
+            "test_support_globs", "review_paths", "no_checks_repos", "prepare", "review_defaults", "version_files",
         )
         if key in data
     }

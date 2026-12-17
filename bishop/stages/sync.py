@@ -66,13 +66,18 @@ def run(f, ctx) -> str:
     for repo, wt in ctx.writable().items():
         if repo not in st.prs:
             continue
-        if not base_moved(ctx, repo, wt):
+        moved = base_moved(ctx, repo, wt)
+        if not moved and repo not in st.sync_pending:
             continue
-        st.sync_round += 1
-        if st.sync_round > f.cfg.limits.max_sync_rounds:
-            raise Stop("needs_human", f"the base branch moved {st.sync_round - 1} times during the run")
         base = ctx.base_for(repo)
-        merge_base(f, ctx, repo, wt)
+        if moved:
+            st.sync_round += 1
+            if st.sync_round > f.cfg.limits.max_sync_rounds:
+                raise Stop("needs_human", f"the base branch moved {st.sync_round - 1} times during the run")
+            merge_base(f, ctx, repo, wt)
+        if repo not in st.sync_pending:
+            st.sync_pending.append(repo)
+        state.save(st, ctx.rd)
         entries, failed = gate_stage.gate_pass(f, ctx)
         st.gates = entries
         if failed:
@@ -83,6 +88,7 @@ def run(f, ctx) -> str:
         gitops.push(wt, ctx.branch_for(repo))
         if repo in st.tests_commit:
             st.tests_commit[repo] = shell.run(["git", "-C", str(wt), "rev-parse", "HEAD"]).stdout.strip()
+        st.sync_pending.remove(repo)
         updated = True
         gh.comment(st.owner, repo, st.prs[repo], f"**bishop sync:** merged `{base}` into this branch; CI runs again.")
     state.save(st, ctx.rd)
