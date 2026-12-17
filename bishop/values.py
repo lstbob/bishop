@@ -17,7 +17,11 @@ def all_entries(st) -> list[dict]:
 
 def prompt_values(f, ctx, **extra: str) -> dict[str, str]:
     st, project, spec = ctx.st, ctx.project, ctx.st.plan
-    gates = f.cfg.gates_for(project, st.repo, ctx.wt if ctx.wt.exists() else None)
+    if ctx.wt.exists():
+        from bishop.stages import gates as gate_stage
+        gates = gate_stage.project_gates(f, ctx)
+    else:
+        gates = f.cfg.gates_for(project, st.repo, None)
     shown = [
         f"{g.name}: {cmd}" for g in gates
         if g.kind != "format" and not g.name.startswith("e2e") for cmd in g.run

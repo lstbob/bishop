@@ -57,6 +57,8 @@ def run(f, ctx) -> str:
     if dropped:
         comment += f"\nbishop dropped {len(dropped)} findings about files outside the diff\n"
     st.pending_comments.append(comment)
+    if not kept and result.data.get("verdict") == "changes_requested":
+        raise Stop("needs_human", "the review requested changes but left no finding that bishop can fix")
     todo = rules.actionable(kept, cfg.fix_severities)
     if not todo:
         return "ok"

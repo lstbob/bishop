@@ -141,7 +141,7 @@ class FinishTests(unittest.TestCase):
             branching="gitflow", develop_branch="develop", default_branch="main", review_paths=[],
             no_checks_repos=[],
         )
-        ctx = SimpleNamespace(st=st, project=project, rd=Path(tmp))
+        ctx = SimpleNamespace(st=st, project=project, rd=Path(tmp), writable=lambda: {})
         cfg = SimpleNamespace(
             auto_merge=auto_merge, auto_release=auto_release, workdir=Path(tmp), limits=Limits()
         )
@@ -180,7 +180,7 @@ class FinishTests(unittest.TestCase):
             st, f, ctx = self.build(tmp, True, True)
             ctx.project.review_paths = [".github/**"]
             with mock.patch.object(finish, "gh") as gh, \
-                    mock.patch.object(finish, "held_files", return_value=held), \
+                    mock.patch.object(finish.mergegate, "merge_held", return_value=held), \
                     mock.patch.object(finish.release, "release") as rel, \
                     mock.patch.object(finish.state, "save"):
                 finish.run(f, ctx)
@@ -197,7 +197,7 @@ class FinishTests(unittest.TestCase):
             st, f, ctx = self.build(tmp, True, True)
             f.notify_run = mock.Mock()
             with mock.patch.object(finish, "gh"), \
-                    mock.patch.object(finish, "held_files", return_value=held), \
+                    mock.patch.object(finish.mergegate, "merge_held", return_value=held), \
                     mock.patch.object(finish.state, "save"):
                 finish.run(f, ctx)
         f.notify_run.assert_called_once_with(

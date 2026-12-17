@@ -124,14 +124,16 @@ def _norm(path: str) -> str:
 def filter_findings(
     findings: list[dict], changed: dict[str, list[str]]
 ) -> tuple[list[dict], list[dict]]:
-    files = [_norm(p) for paths in changed.values() for p in paths]
     kept: list[dict] = []
     dropped: list[dict] = []
     for finding in findings:
         target = _norm(finding.get("file", ""))
-        if not target:
-            (kept if finding.get("severity") == "blocker" else dropped).append(finding)
-        elif any(c == target or c.endswith("/" + target) or target.endswith("/" + c) for c in files):
+        if finding.get("severity") == "blocker":
+            kept.append(finding)
+        elif target and any(
+            target == _norm(p) or target == f"{repo}/{_norm(p)}" or target.endswith(f"/{repo}/{_norm(p)}")
+            for repo, paths in changed.items() for p in paths
+        ):
             kept.append(finding)
         else:
             dropped.append(finding)

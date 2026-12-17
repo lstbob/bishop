@@ -38,14 +38,17 @@ def snapshot(wt: Path) -> str:
         return shell.run(["git", "-C", str(wt), "write-tree"], env=env).stdout.strip()
 
 
-def restore_snapshot(wt: Path, tree: str, log=None, what: str = "change") -> list[str]:
+def restore_snapshot(wt: Path, tree: str, log=None, what: str = "change", keep=()) -> list[str]:
     after = snapshot(wt)
     if after == tree:
         return []
     out = _git(wt, "diff", "--name-status", "--no-renames", "-z", tree, after)
     items = [i for i in out.split("\0") if i]
+    kept = set(keep)
     restored = []
     for status, path in zip(items[0::2], items[1::2]):
+        if path in kept:
+            continue
         if status.startswith("A"):
             (wt / path).unlink(missing_ok=True)
         else:
@@ -92,8 +95,19 @@ def revert_paths(wt: Path, paths: list[str], log=None, what: str = "non-test cha
 def tampered(wt: Path, sha: str, test_files: list[str]) -> list[str]:
     if not test_files:
         return []
-    out = _git(wt, "diff", "--name-only", sha, "--", *test_files)
-    return [line for line in out.splitlines() if line and not _ignored_untracked(wt, line)]
+    locked = set(test_files)
+    changed = _git(wt, "diff", "--name-only", sha).splitlines()
+    return [p for p in changed if p in locked and not _ignored_untracked(wt, p)]
+
+
+def merge_base(wt: Path, base: str) -> str:
+    proc = shell.run(["git", "-C", str(wt), "merge-base", f"origin/{base}", "HEAD"], check=False)
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def files_at(wt: Path, sha: str, patterns: list[str]) -> list[str]:
+    out = _git(wt, "ls-tree", "-r", "--name-only", sha)
+    return [p for p in out.splitlines() if p and any_match(p, patterns)]
 
 
 def _ignored_untracked(wt: Path, path: str) -> bool:

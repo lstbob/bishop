@@ -1,25 +1,14 @@
 """Finish node."""
 from __future__ import annotations
 
-from bishop import gh, gitops, globs, release, siblings, state
+from bishop import gh, gitops, mergegate, release, siblings, state
 from bishop.graph import Stop
-
-
-def held_files(ctx, patterns: list[str]) -> list[str]:
-    if not patterns:
-        return []
-    held: set[str] = set()
-    for repo, wt in ctx.writable().items():
-        for _, path in globs.changed_files(wt, ctx.base_for(repo)):
-            if globs.any_match(path, patterns):
-                held.add(f"{repo}/{path}")
-    return sorted(held)
 
 
 def run(f, ctx) -> str:
     st, cfg, project = ctx.st, f.cfg, ctx.project
     released: dict[str, str] = {}
-    held = held_files(ctx, project.review_paths) if cfg.auto_merge else []
+    held = mergegate.merge_held(ctx) if cfg.auto_merge else []
     merge = cfg.auto_merge and not held
     if merge:
         try:

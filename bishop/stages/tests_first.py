@@ -89,8 +89,11 @@ def tamper_step(f, ctx, data: dict) -> list[str]:
     st = ctx.st
     reverted: list[str] = []
     for repo, wt in ctx.writable().items():
-        sha = st.tests_commit.get(repo)
-        bad = guards.tampered(wt, sha, st.test_files.get(repo, [])) if sha else []
+        sha = st.tests_commit.get(repo) or guards.merge_base(wt, ctx.base_for(repo))
+        locked = sorted(
+            set(st.test_files.get(repo, [])) | set(guards.files_at(wt, sha, ctx.project.test_proof.test_globs))
+        ) if sha else []
+        bad = guards.tampered(wt, sha, locked) if sha else []
         if bad:
             guards.restore_tests(wt, sha, bad, lambda m: f._log(st, m))
             reverted += [f"{repo}/{p}" for p in bad]
