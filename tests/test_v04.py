@@ -443,6 +443,16 @@ class NotifyTests(unittest.TestCase):
             send.assert_not_called()
 
 
+class TsqrProjectFileTests(unittest.TestCase):
+    def test_e2e_does_not_pin_a_deploy_env_file(self):
+        import tomllib
+        data = tomllib.loads((ROOT / "projects" / "tsqr.toml").read_text())
+        e2e = data["project"][0]["e2e"] if isinstance(data["project"], list) else data["project"]["e2e"]
+        self.assertNotIn("BISHOP_DEPLOY_ENV", e2e.get("env", {}))
+        for name, repo in e2e["repos"].items():
+            self.assertNotIn("BISHOP_DEPLOY_ENV", repo.get("env", {}), name)
+
+
 class LimitsConfigTests(unittest.TestCase):
     def test_new_defaults(self):
         self.assertEqual(Limits().limit_fallback_wait_minutes, 60)

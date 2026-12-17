@@ -373,7 +373,7 @@ Limits of the cloud watcher:
 4. The cloud watcher measures the Claude usage with its own token. Its numbers can be different from the numbers of a local watcher.
 5. GitHub can delay or drop scheduled runs. The chain does not depend on the schedule.
 
-The e2e stack needs an env file. The tsqr project starts it in two steps: if the file in `BISHOP_DEPLOY_ENV` does not exist, the first command writes one with `tsqr-deploy/e2e/ci-prepare.sh` into the temp folder of the runner (`RUNNER_TEMP`), outside the work folder that the cache keeps. The file holds generated secrets, so it must not go into the cache.
+The e2e stack needs an env file. The tsqr project starts it in two steps: if the file in `BISHOP_DEPLOY_ENV` does not exist, the first command writes one with `tsqr-deploy/e2e/ci-prepare.sh` into the temp folder of the runner (`RUNNER_TEMP`), outside the work folder that the cache keeps. The file holds generated secrets, so it must not go into the cache. The tsqr project does not set `BISHOP_DEPLOY_ENV`, so every e2e run makes its env file from the current `.env.example` of tsqr-deploy.
 
 ## Trusted issues
 
