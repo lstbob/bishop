@@ -47,7 +47,7 @@ Square nodes are scripts. Round nodes call a model. The hexagon is the optional 
 | pr | script | Opens one PR per changed repo, with the requirements, the traceability and the gates. |
 | ci / ci_fix | script / model | Waits for continuous integration (CI). Runs two converge passes on a failure. |
 | sync | model + script | Merges the base branch into the PR branch when it moved. A fix agent resolves conflicts. The gates run again, bishop pushes, and CI runs again. Stops after `max_sync_rounds` (3). |
-| finish | script | Merges the PRs when `auto_merge` is on and no file matches `review_paths`; otherwise marks them ready and sets `bishop:ready`. With `auto_release`, releases `develop` into `main` after the checks of the release PR pass. After a merge, the other runs of the same repo that wait for a merge go back to sync. |
+| finish | script | Merges the PRs when `auto_merge` is on and no file matches `review_paths`; otherwise marks them ready and sets `bishop:ready`. Also holds a PR that changes a test support file after the tests commit. With `auto_release`, releases `develop` into `main` after the checks of the release PR pass. After a merge, the other runs of the same repo that wait for a merge go back to sync. |
 
 ## Verify left
 
@@ -182,7 +182,7 @@ To run the dashboard as a service too, copy `contrib/bishop-monitor.service` to 
 
 ## Any project
 
-`bishop init` detects .NET, Node, Python, Go, Rust, Maven and Gradle and writes preset gates. Set `gates = "auto"` to use the presets.
+`bishop init` detects .NET, Node, Python, Go, Rust, Maven and Gradle and writes preset gates. Set `gates = "auto"` to use the presets. In `gates = "auto"` mode or with `preset_extend`, bishop detects the preset gates once from the base commit and keeps them in the run state.
 
 The `[project.e2e]` table sets the e2e suite. `repo` sets the repository that holds the suite. An empty value means the suite is in the same repo. Each repo can override any key in `[project.e2e.repos."<repo>"]`. Lists replace the default and `env` merges. Set `enabled = false` to turn e2e off for a repo. The text `{repo}` and `{sln_name}` (the solution name of the repo) work in `features_dir`, `hint` and the commands. `up` starts the stack and prints lines `BISHOP_ENV KEY=VALUE`. `down` stops the stack. `api` and `ui` run the tagged tests. `infra_patterns` is a list of regular expressions. A line of the e2e output that matches one of them is an infrastructure failure: bishop stops the run and calls no agent.
 
@@ -198,7 +198,7 @@ ui = ["npx playwright test --grep @ui"]
 
 For tsqr, each repo owns its e2e suite. The .NET repos use Reqnroll, `tsqr-ui` uses `playwright-bdd`, and `tsqr-deploy` uses shell checks. The stack scripts are in `tsqr-deploy/e2e`.
 
-`test_support_globs` lists files such as solution and test project files. The tests-first guard keeps them, and the tamper guard does not lock them.
+`test_support_globs` lists files such as solution and test project files. The tests-first guard keeps them, and the tamper guard does not lock them. The tamper guard locks every test file that exists at the tests commit (or at the base when no tests commit exists), not only the files of the tests agent.
 
 ## Requirements for target repositories
 
@@ -216,7 +216,7 @@ The tsqr project keeps a log of the issues that stopped its runs in `tsqr-sdlc/b
 
 bishop releases only when the checks pass. It opens the release PR into the main branch, waits for its checks (`ci_timeout_sec`), and merges it only when they pass. A PR without checks stops the run, unless the repo is in `no_checks_repos`. If the checks fail, the release PR stays open and the run stops with `release failed`.
 
-`review_paths` in the project table lists glob patterns for files that need a review by a person. If a PR changes such a file, bishop does not merge it, even with `auto_merge = true`. It labels the PR `bishop:ready`, and a person merges it.
+`review_paths` in the project table lists glob patterns for files that need a review by a person. If a PR changes such a file, bishop does not merge it, even with `auto_merge = true`. It labels the PR `bishop:ready`, and a person merges it. bishop also applies a safe default list (workflows, project and solution files, Dockerfiles, compose files, shell scripts, package manifests and lock files) unless the project sets `review_defaults = false`. Matching ignores case and checks both paths of a rename. If a change touches such a file, bishop stops before the push, posts the diff of those files on the issue, and waits. Add the label `bishop:push-approved` to push that exact change; if the diff changes later, bishop asks again. A person still merges the PR. A change to a test support file after the tests commit also holds the merge.
 
 `max_file_mb` (default 5) in the project table stops large files: a staged file above the limit is a static check finding that the agent fixes.
 

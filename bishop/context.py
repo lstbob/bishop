@@ -50,7 +50,10 @@ def build_context(
 
     lines = ["## Stacks", "", ", ".join(stacks) or "none detected", "", "## Paths named in the issue", ""]
     paths = extract_paths(issue.body)
+    root = wt.resolve()
     for path in paths:
+        if not (wt / path).resolve().is_relative_to(root):
+            continue
         if (wt / path).exists() or path in files:
             lines.append(f"- `{path}`: found")
             continue

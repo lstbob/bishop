@@ -208,6 +208,7 @@ class Project:
     graph: GraphCfg = field(default_factory=GraphCfg)
     no_checks_repos: list[str] = field(default_factory=list)
     prepare: list[str] = field(default_factory=list)
+    review_defaults: bool = True
 
 
 @dataclass
@@ -247,19 +248,26 @@ class Config:
         tier = complexity if complexity in self.models.tiers else "medium"
         return self.models.tiers[tier][role]
 
-    def gates_for(self, project: Project, repo: str, root: Path | None = None) -> list[Gate]:
+    def gates_for(
+        self, project: Project, repo: str, root: Path | None = None, preset: list[Gate] | None = None
+    ) -> list[Gate]:
         explicit = [
             g for g in project.gates
             if (not g.repos or repo in g.repos) and repo not in g.exclude_repos
         ]
         if project.gates_mode == "auto":
-            if root is None:
-                raise ValueError("gates = \"auto\" needs the repository root")
-            from bishop import detect
-            base = detect.preset_gates(root)
-        elif project.preset_extend and root is not None:
-            from bishop import detect
-            base = detect.preset_gates(root) + explicit
+            if preset is not None:
+                base = preset
+            else:
+                if root is None:
+                    raise ValueError("gates = \"auto\" needs the repository root")
+                from bishop import detect
+                base = detect.preset_gates(root)
+        elif project.preset_extend and (root is not None or preset is not None):
+            if preset is None:
+                from bishop import detect
+                preset = detect.preset_gates(root)
+            base = preset + explicit
         else:
             base = explicit
         return base + e2e_gates(e2e_for(project, repo, root))
@@ -326,6 +334,7 @@ PROJECT_KEYS = {
     "skip_title_prefixes", "forbidden_added_patterns", "gate", "gates", "test_proof", "board",
     "skip_labels", "max_story_points", "max_diff_lines", "max_file_mb", "preset_extend", "spec", "e2e", "graph",
     "branching", "develop_branch", "test_support_globs", "review_paths", "no_checks_repos", "prepare",
+    "review_defaults",
 }
 
 
@@ -414,7 +423,7 @@ def _parse_project(data: dict, base: Path) -> Project:
             "name", "owner", "repos", "context_repos", "default_branch",
             "skip_title_prefixes", "forbidden_added_patterns", "skip_labels",
             "max_story_points", "max_diff_lines", "max_file_mb", "preset_extend", "branching", "develop_branch",
-            "test_support_globs", "review_paths", "no_checks_repos", "prepare",
+            "test_support_globs", "review_paths", "no_checks_repos", "prepare", "review_defaults",
         )
         if key in data
     }

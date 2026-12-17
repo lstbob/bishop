@@ -4,15 +4,17 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from bishop.stages.finish import held_files
+from bishop import mergegate
+from bishop.config import Project
+from bishop.state import RunState
 
 
 def git(wt: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(wt), *args], check=True, capture_output=True)
 
 
-class HeldFilesTest(unittest.TestCase):
-    def test_held_files(self):
+class MergeHeldTest(unittest.TestCase):
+    def test_merge_held(self):
         with tempfile.TemporaryDirectory() as d:
             wt = Path(d)
             git(wt, "init", "-q", "-b", "develop")
@@ -28,9 +30,13 @@ class HeldFilesTest(unittest.TestCase):
             (wt / "src" / "a.py").write_text("x = 1")
             git(wt, "add", "-A")
             git(wt, "commit", "-qm", "change")
-            ctx = SimpleNamespace(writable=lambda: {"r": wt}, base_for=lambda repo: "develop")
-            self.assertEqual(held_files(ctx, [".github/**"]), ["r/.github/workflows/ci.yml"])
-            self.assertEqual(held_files(ctx, []), [])
+            ctx = SimpleNamespace(
+                writable=lambda: {"r": wt}, base_for=lambda repo: "develop", st=RunState("o", "r", 1),
+                project=Project("p", "o", ["r"], review_defaults=False, review_paths=[".github/**"]),
+            )
+            self.assertEqual(mergegate.merge_held(ctx), ["r/.github/workflows/ci.yml"])
+            ctx.project.review_paths = []
+            self.assertEqual(mergegate.merge_held(ctx), [])
 
 
 if __name__ == "__main__":

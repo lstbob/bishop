@@ -76,6 +76,9 @@ class RunState:
     sessions: dict = field(default_factory=dict)
     reviewed: dict = field(default_factory=dict)
     ci_reruns: int = 0
+    push_pending: dict = field(default_factory=dict)
+    push_approved: dict = field(default_factory=dict)
+    preset_gates: list | None = None
 
     def advance(self, stage: str, note: str = "") -> None:
         self.stage = stage

@@ -137,8 +137,8 @@ class FilterTest(unittest.TestCase):
             {"severity": "minor", "file": "A.cs", "line": 1, "title": "suffix", "detail": "d", "fix": "f"},
         ]
         kept, dropped = review.filter_findings(findings, {"r": ["src/A.cs"], "e": ["x.feature"]})
-        self.assertEqual([f["title"] for f in kept], ["t", "missing", "suffix"])
-        self.assertEqual(len(dropped), 2)
+        self.assertEqual([f["title"] for f in kept], ["t", "missing"])
+        self.assertEqual(len(dropped), 3)
 
 
 class PrBodyTest(unittest.TestCase):

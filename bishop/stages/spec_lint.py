@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from bishop import speclint
 from bishop.graph import Stop
@@ -20,18 +21,21 @@ def write_spec(ctx) -> None:
     for feature in features:
         content = feature["content"].rstrip() + "\n"
         if not ctx.e2e_configured:
-            _write(ctx.features_root() / feature["path"], content)
+            _write(ctx.features_root(), feature["path"], content)
             continue
         system, other = _split_by_level(content)
         if other:
-            _write(ctx.spec_features_root() / feature["path"], other)
+            _write(ctx.spec_features_root(), feature["path"], other)
         if system:
-            _write(ctx.features_root() / feature["path"], _with_feature_tag(system, ctx.e2e.feature_tag))
+            _write(ctx.features_root(), feature["path"], _with_feature_tag(system, ctx.e2e.feature_tag))
 
 
-def _write(path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content)
+def _write(root: Path, rel: str, content: str) -> None:
+    target = (root / rel).resolve()
+    if not target.is_relative_to(root.resolve()):
+        raise Stop("needs_human", f"the feature path {rel} leaves the work tree")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content)
 
 
 _SCENARIO = re.compile(r"^\s*Scenario( Outline| Template)?:")

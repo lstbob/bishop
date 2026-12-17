@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from bishop import agent, followup, gh, gitops, graph, guards, improve, ledger, notify, prompts, publish, shell, state, usage, values
+from bishop import agent, followup, gh, gitops, graph, guards, improve, ledger, mergegate, notify, prompts, publish, shell, state, usage, values
 from bishop import env as envmod
 from bishop.config import Config, E2ECfg, Project, e2e_for
 from bishop.graph import Stop
@@ -316,6 +316,10 @@ class Factory:
                 hits = guards.branch_hits(wt, base, ctx.project)
                 if hits:
                     self._log(st, f"WIP push skipped in {repo}: {'; '.join(hits[:3])}")
+                    continue
+                held = mergegate.push_held(ctx.project, wt, base)
+                if held and st.push_approved.get(repo) != mergegate.digest(mergegate.held_diff(wt, base, held)):
+                    self._log(st, f"WIP push skipped in {repo}: files in review_paths: {', '.join(held[:5])}")
                     continue
                 branch = ctx.branch_for(repo)
                 gitops.push(wt, branch)
@@ -753,7 +757,7 @@ class Factory:
                 self._log_plain(f"[{ref[1]}#{ref[2]}] approve label or comment failed: {exc}")
         return True
 
-    def resume(self, owner: str, repo: str, number: int) -> tuple[bool, str]:
+    def resume(self, owner: str, repo: str, number: int, approve_push: bool = False) -> tuple[bool, str]:
         ref = f"{owner}/{repo}#{number}"
         rd = state.run_dir(self.cfg.workdir, owner, repo, number)
         st = state.load(rd)
@@ -769,13 +773,17 @@ class Factory:
             st.claimed = False
             st.resume_after = ""
             st.gates = []
+            if approve_push:
+                st.push_approved = {**st.push_approved, **st.push_pending}
+                st.push_pending = {}
             (rd / "stop-requested").unlink(missing_ok=True)
             state.save(st, rd)
+            who = "a person approved the push of the held files" if approve_push else "a person resumed this run"
             try:
                 gh.edit_labels(owner, repo, number, [self.cfg.trigger_label],
                                ["bishop:needs-human", "bishop:failed", "bishop:paused"])
                 gh.comment(owner, repo, number,
-                           f"**bishop resumed:** a person resumed this run. "
+                           f"**bishop resumed:** {who}. "
                            f"The watcher continues it from the `{st.node or checkpoint}` step.")
             except Exception as exc:
                 self._log_plain(f"label or comment failed: {exc}")
@@ -784,31 +792,32 @@ class Factory:
         return True, f"{ref} is queued again from the {checkpoint} stage ({st.node or 'start'} step)"
 
     def _retry_by_label(self) -> None:
-        for project in self.cfg.projects:
-            for repo in project.repos:
-                try:
-                    numbers = [number for number, _title in gh.list_labeled(project.owner, repo, RETRY_LABEL)]
-                    local = self._local_numbers(project.owner, repo) if numbers else set()
-                except Exception as exc:
-                    self._log_plain(f"[{repo}] list failed: {exc}")
-                    continue
-                for number in numbers:
-                    if not self._runs_here(number, local):
-                        continue
-                    if not self._label_trusted((project.owner, repo, number), RETRY_LABEL):
-                        continue
-                    ok, text = self.resume(project.owner, repo, number)
-                    self._log_plain(f"retry by the label {RETRY_LABEL}: {text}")
+        for label, approve in ((RETRY_LABEL, False), (mergegate.PUSH_APPROVED_LABEL, True)):
+            for project in self.cfg.projects:
+                for repo in project.repos:
                     try:
-                        gh.edit_labels(project.owner, repo, number, [], [RETRY_LABEL])
-                        if not ok:
-                            gh.comment(
-                                project.owner, repo, number,
-                                f"**bishop did not retry:** {text}. To start a new run, add the label "
-                                f"`{self.cfg.trigger_label}`.",
-                            )
+                        numbers = [number for number, _title in gh.list_labeled(project.owner, repo, label)]
+                        local = self._local_numbers(project.owner, repo) if numbers else set()
                     except Exception as exc:
-                        self._log_plain(f"[{repo}#{number}] retry label or comment failed: {exc}")
+                        self._log_plain(f"[{repo}] list failed: {exc}")
+                        continue
+                    for number in numbers:
+                        if not self._runs_here(number, local):
+                            continue
+                        if not self._label_trusted((project.owner, repo, number), label):
+                            continue
+                        ok, text = self.resume(project.owner, repo, number, approve_push=approve)
+                        self._log_plain(f"retry by the label {label}: {text}")
+                        try:
+                            gh.edit_labels(project.owner, repo, number, [], [label])
+                            if not ok:
+                                gh.comment(
+                                    project.owner, repo, number,
+                                    f"**bishop did not retry:** {text}. To start a new run, add the label "
+                                    f"`{self.cfg.trigger_label}`.",
+                                )
+                        except Exception as exc:
+                            self._log_plain(f"[{repo}#{number}] retry label or comment failed: {exc}")
 
     def _mark_paused_items(self, gate: usage.Gate) -> None:
         notified = set(usage.read_pause(self.cfg.workdir).get("notified_refs", []))

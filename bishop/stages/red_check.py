@@ -5,10 +5,11 @@ import time
 
 from bishop import gates, guards, prompts, speclint
 from bishop.graph import Stop
+from bishop.stages import gates as gate_stage
 
 
 def _unit_gate(f, ctx):
-    for gate in f.cfg.gates_for(ctx.project, ctx.st.repo, ctx.wt):
+    for gate in gate_stage.project_gates(f, ctx):
         if gate.name == "unit" or gate.name.endswith(":unit"):
             return gate
     return None

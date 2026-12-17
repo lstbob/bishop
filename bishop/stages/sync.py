@@ -42,11 +42,15 @@ def merge_base(f, ctx, repo: str, wt: Path) -> None:
                 f"the merge of origin/{base} failed in {repo}: "
                 + shell.tail((proc.stdout or "") + (proc.stderr or ""), 5),
             )
+        snap = guards.snapshot(wt)
         data = f.call(
             ctx, role="fix", model=st.models["fix"], prompt="sync", schema=agent.IMPL_SCHEMA,
             log_name=f"sync-{st.sync_round}", read_only=False,
             extra={"repo": repo, "base": base, "conflicts": "\n".join(f"- `{c}`" for c in conflicts)},
         ).data
+        guards.restore_snapshot(
+            wt, snap, lambda m: f._log(st, m), what="change by the conflict agent outside the conflicts", keep=conflicts,
+        )
         left = [c for c in conflicts if _has_markers(wt / c)]
         if data.get("status") != "done" or left:
             raise Stop("needs_human", f"merge conflicts in {repo} remain: " + ", ".join(left or conflicts))
