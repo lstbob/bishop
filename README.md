@@ -66,6 +66,8 @@ The end-to-end (e2e) tests run at two levels. The first level is the application
 | e2e-ui | When the spec says the issue changes the UI. |
 | deps | When the diff changes a dependency manifest. Fails on a high or critical vulnerability. |
 
+The dependency gate runs when a manifest or lock file differs from the base, including staged work that is not committed yet. The .NET audit reads the JSON output of `dotnet list package --vulnerable`, fails on a High or Critical finding, and also fails when the command itself fails.
+
 ## Spec-driven development
 
 Each requirement uses the Easy Approach to Requirements Syntax (EARS). EARS has five patterns:

@@ -11,16 +11,26 @@ SLN = (
     "sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); "
     '[ -n "$sln" ] || { echo "bishop: no .sln or .slnx file at the repo root or one level down" >&2; exit 2; }; '
 )
+DOTNET_AUDIT_PY = (
+    "import json,sys\n"
+    "d=json.load(sys.stdin)\n"
+    "s=[v.get('severity','') for p in d.get('projects',[]) for f in p.get('frameworks',[])"
+    " for k in ('topLevelPackages','transitivePackages') for x in f.get(k,[]) for v in x.get('vulnerabilities',[])]\n"
+    "bad=[x for x in s if x in ('High','Critical')]\n"
+    "print(f'bishop: {len(s)} vulnerable packages, {len(bad)} High or Critical', file=sys.stderr)\n"
+    "sys.exit(1 if bad else 0)\n"
+)
 DOTNET_AUDIT = (
-    'dotnet list "$sln" package --vulnerable --include-transitive 2>&1 | tee /dev/stderr'
-    ' | grep -qE "\\b(High|Critical)\\b" && exit 1 || exit 0'
+    'out=$(dotnet list "$sln" package --vulnerable --include-transitive --format json) || '
+    '{ code=$?; echo "bishop: dotnet list package failed with exit code $code" >&2; exit "$code"; }; '
+    "printf '%s' \"$out\" | python3 -c \"$BISHOP_AUDIT_PY\""
 )
 NODE_AUDIT = {
     "npm": "npm audit --audit-level=high",
     "pnpm": "pnpm audit --audit-level high",
     "yarn": "yarn npm audit --severity high",
 }
-NPM_DEFAULT_TEST = 'echo "Error: no test specified"'
+NPM_DEFAULT_TEST = 'echo "Error: no test specified" && exit 1'
 
 
 def _has(root: Path, *patterns: str) -> bool:
@@ -78,7 +88,7 @@ def _dotnet() -> list[tuple[str, str, dict]]:
         ("build", SLN + 'dotnet build "$sln" --nologo -v q', {}),
         ("unit", SLN + unit, {}),
         ("integration", SLN + integ, {"only_if_glob": "**/*Integration*.csproj"}),
-        ("deps", SLN + DOTNET_AUDIT, {"when": "deps"}),
+        ("deps", SLN + DOTNET_AUDIT, {"when": "deps", "env": {"BISHOP_AUDIT_PY": DOTNET_AUDIT_PY}}),
     ]
 
 
@@ -94,7 +104,7 @@ def _node(root: Path) -> list[tuple[str, str, dict]]:
         out.append(("lint", f"{pm} run lint", {}))
     if "build" in scripts:
         out.append(("build", f"{pm} run build", {}))
-    if "test" in scripts and scripts["test"].strip() != NPM_DEFAULT_TEST:
+    if "test" in scripts and scripts["test"].strip() not in (NPM_DEFAULT_TEST, NPM_DEFAULT_TEST.split(" && ")[0]):
         out.append(("unit", f"{pm} test", {}))
     if pm in NODE_AUDIT:
         out.append(("deps", NODE_AUDIT[pm], {"when": "deps"}))
