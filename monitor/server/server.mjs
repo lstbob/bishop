@@ -58,6 +58,7 @@ async function api(pathname, res) {
       pause,
       thresholds: config.thresholds,
       graph,
+      configError: config.configError,
     });
   }
   if (pathname === '/api/github') {

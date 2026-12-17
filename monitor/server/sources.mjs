@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { readFile, readdir, access } from 'node:fs/promises';
+import { readFile, readdir, access, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { mapRun, sortRuns } from './mapRun.mjs';
@@ -19,10 +19,54 @@ async function parseToml(file) {
   return JSON.parse(stdout);
 }
 
-export async function readConfig() {
-  const main = await parseToml('~/.config/bishop/config.toml');
+export const CONFIG_PATH = process.env.BISHOP_CONFIG || '~/.config/bishop/config.toml';
+const configCache = { key: '', includes: [], value: null };
+
+async function mtimeKey(files) {
+  const parts = [];
+  for (const f of files) {
+    try {
+      const s = await stat(expand(f));
+      parts.push(`${f}:${s.mtimeMs}:${s.size}`);
+    } catch {
+      parts.push(`${f}:missing`);
+    }
+  }
+  return parts.join('|');
+}
+
+function defaultConfig(configError) {
+  return {
+    workdir: expand('~/.bishop'),
+    triggerLabel: 'bishop',
+    cloudRepo: process.env.BISHOP_CLOUD_REPO || null,
+    cloudWorkflow: 'bishop-cloud.yml',
+    repos: [],
+    thresholds: { pauseAt: 0.7, warnAt: 0.6, idleProbeMinutes: 30 },
+    configError,
+  };
+}
+
+const configKey = async (file, includes) => `${await mtimeKey([file])}#${await mtimeKey(includes)}`;
+
+export async function readConfig(file = CONFIG_PATH) {
+  if (configCache.key === (await configKey(file, configCache.includes))) return configCache.value;
+  const mainKey = await mtimeKey([file]);
+  let main;
+  try {
+    main = await parseToml(file);
+  } catch {
+    const missing = mainKey.endsWith(':missing');
+    const value = defaultConfig(
+      missing ? `the config file ${file} is missing` : `the config file ${file} is not valid TOML`,
+    );
+    Object.assign(configCache, { key: `${mainKey}#`, includes: [], value });
+    return value;
+  }
+  const includes = main.include ?? [];
+  const key = `${mainKey}#${await mtimeKey(includes)}`;
   const projects = [];
-  for (const inc of main.include ?? []) {
+  for (const inc of includes) {
     try {
       const doc = await parseToml(inc);
       projects.push(...(doc.project ?? []));
@@ -34,7 +78,7 @@ export async function readConfig() {
   for (const p of projects) for (const r of p.repos ?? []) repos.add(r.includes('/') ? r : `${p.owner}/${r}`);
   const notifyRepo = main.notify?.github_repo;
   if (notifyRepo) repos.add(notifyRepo);
-  return {
+  const value = {
     workdir: expand(main.factory?.workdir ?? '~/.bishop'),
     triggerLabel: main.factory?.trigger_label ?? 'bishop',
     cloudRepo: process.env.BISHOP_CLOUD_REPO || main.improve?.harness_repo || main.notify?.github_repo || null,
@@ -45,7 +89,10 @@ export async function readConfig() {
       warnAt: main.limits?.usage_warn_at ?? 0.6,
       idleProbeMinutes: main.limits?.usage_idle_probe_minutes ?? 30,
     },
+    configError: null,
   };
+  Object.assign(configCache, { key, includes, value });
+  return value;
 }
 
 async function readJson(file) {
@@ -105,13 +152,19 @@ export async function circuitOpen(workdir) {
   }
 }
 
+const ledgerCache = { key: '', total: 0 };
+
 export async function readLedger(workdir) {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, '0');
   const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const file = path.join(workdir, 'ledger.jsonl');
   let total = 0;
   try {
-    const text = await readFile(path.join(workdir, 'ledger.jsonl'), 'utf8');
+    const st = await stat(file);
+    const key = `${file}:${st.mtimeMs}:${st.size}:${today}`;
+    if (ledgerCache.key === key) return ledgerCache.total;
+    const text = await readFile(file, 'utf8');
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
       try {
@@ -121,6 +174,8 @@ export async function readLedger(workdir) {
         continue;
       }
     }
+    ledgerCache.key = key;
+    ledgerCache.total = total;
   } catch {
     return 0;
   }

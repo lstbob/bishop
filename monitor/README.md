@@ -88,6 +88,8 @@ The dev server sends `/api` requests to http://127.0.0.1:4310.
 - `BISHOP_MONITOR_READONLY` set to `1` rejects all control requests.
 - `BISHOP_DIR` sets the folder where the server runs `python3 -m bishop`. The default is the parent of this folder.
 
+- The monitor caches the parsed config and the daily cost until the files change. If the config file is missing or not valid, the monitor uses defaults and shows the problem in a banner. A failed control action shows a banner that stays until you dismiss it or the next action works.
+
 ## Sources
 
 - Angular documentation: https://angular.dev
