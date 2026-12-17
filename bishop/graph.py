@@ -14,10 +14,11 @@ clock = time.monotonic
 
 
 class Stop(Exception):
-    def __init__(self, stage: str, reason: str):
+    def __init__(self, stage: str, reason: str, publish_work: bool = True):
         super().__init__(reason)
         self.stage = stage
         self.reason = reason
+        self.publish_work = publish_work
 
 
 @dataclass

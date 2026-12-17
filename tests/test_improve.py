@@ -143,6 +143,7 @@ class RunOneTest(unittest.TestCase):
             data = {"decision": "no_fix", "reason": "product code", "target_repo": "", "title": "",
                     "cause": "", "plan": "", "files": []}
             with mock.patch("bishop.improve._candidates", return_value=["o/h"]), \
+                    mock.patch("bishop.improve.gh.repo_visibility", return_value="PUBLIC"), \
                     mock.patch("bishop.improve.gitops.ensure_mirror", return_value=Path(d)), \
                     mock.patch("bishop.improve._call", return_value=SimpleNamespace(data=data, cost_usd=0.1)), \
                     mock.patch("bishop.improve.gh.create_issue") as create:
@@ -192,6 +193,19 @@ class PipelineRecordTest(unittest.TestCase):
         with mock.patch("bishop.pipeline.improve.record_stop", side_effect=OSError("x")) as rec:
             factory._record_failure(st, "failed", "why", Path("/rd"), detail="d")
         self.assertEqual(rec.call_args.kwargs["detail"], "d")
+
+
+class TargetsTest(unittest.TestCase):
+    def test_private_source_keeps_only_non_public_targets(self):
+        group = improve.Group("s1", [entry("o/a#1")])
+        vis = {"o/a": "PRIVATE", "o/h": "PUBLIC", "o/p": "PRIVATE"}
+        with mock.patch("bishop.improve.gh.repo_visibility", side_effect=lambda o, r: vis[f"{o}/{r}"]):
+            self.assertEqual(improve._targets(["o/h", "o/p"], group), ["o/p"])
+
+    def test_public_sources_keep_all_targets(self):
+        group = improve.Group("s1", [entry("o/a#1")])
+        with mock.patch("bishop.improve.gh.repo_visibility", return_value="PUBLIC"):
+            self.assertEqual(improve._targets(["o/h", "o/p"], group), ["o/h", "o/p"])
 
 
 if __name__ == "__main__":

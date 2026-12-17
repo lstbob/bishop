@@ -75,6 +75,7 @@ class Notify:
     workflow: str = "notify.yml"
     assignee: str = ""
     command: str = ""
+    detail: str = "minimal"
 
 
 @dataclass
@@ -469,6 +470,8 @@ def load_config(path: Path | None) -> Config:
     bad = [e for e in notify.on if e not in NOTIFY_EVENTS]
     if bad:
         raise ValueError(f"unknown config value notify.on = {bad!r}")
+    if notify.detail not in ("minimal", "full"):
+        raise ValueError(f"unknown config value notify.detail = {notify.detail!r}")
 
     improve = _fill("improve", Improve, dict(data.get("improve", {})))
     if improve.min_count < 2:

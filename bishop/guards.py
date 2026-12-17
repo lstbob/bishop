@@ -9,9 +9,10 @@ from pathlib import Path
 from bishop import gitops, shell
 from bishop.config import Project
 from bishop.globs import any_match, glob_match
-from bishop.redact import LOOSE_PATTERNS, SECRET_PATTERNS, STRICT_PATTERNS
+from bishop.redact import LOOSE_PATTERNS, STRICT_PATTERNS
 
-SECRET_SKIP = ["**/*.example*", "**/*Tests*", "**/*.feature"]
+SECRET_SKIP = ["**/*.example*", "**/*.feature"]
+FAKE_VALUE = re.compile(r"(?i)example|dummy|fake|placeholder|changeme|sample|test|x{6,}|\*{4,}|\$\{|<[^>]*>")
 COMPILE_ERROR = re.compile(r"(?i)error CS\d+|error TS\d+|SyntaxError|ImportError|cannot find symbol")
 
 
@@ -86,20 +87,35 @@ def red_detail(output: str) -> str:
     return f"unit tests fail before the change ({kind})"
 
 
-def static_checks(diff: str, project: Project) -> list[str]:
-    hits = [f"marker: {h}" for h in gitops.forbidden_hits(diff, project.forbidden_added_patterns)]
+def _loose_hit(line: str) -> bool:
+    return any(not FAKE_VALUE.search(m.group(0)) for p in LOOSE_PATTERNS for m in p.finditer(line))
+
+
+def secret_hits(diff: str) -> list[str]:
+    hits = []
     for path, line in gitops.added_lines(diff):
         if any(p.search(line) for p in STRICT_PATTERNS):
             hits.append(f"secret: {path}")
-        elif not any(glob_match(path, g) for g in SECRET_SKIP) and any(p.search(line) for p in LOOSE_PATTERNS):
+        elif not any(glob_match(path, g) for g in SECRET_SKIP) and _loose_hit(line):
             hits.append(f"secret: {path}")
+    return sorted(set(hits), key=hits.index)
+
+
+def size_hits(diff: str, max_lines: int) -> list[str]:
     changed = sum(
         1 for ln in diff.splitlines()
         if (ln.startswith("+") and not ln.startswith("+++"))
         or (ln.startswith("-") and not ln.startswith("---"))
     )
-    if project.max_diff_lines and changed > project.max_diff_lines:
-        hits.append(f"size: the diff has {changed} changed lines; split the issue")
+    if max_lines and changed > max_lines:
+        return [f"size: the diff has {changed} changed lines; split the issue"]
+    return []
+
+
+def static_checks(diff: str, project: Project) -> list[str]:
+    hits = [f"marker: {h}" for h in gitops.forbidden_hits(diff, project.forbidden_added_patterns)]
+    hits += secret_hits(diff)
+    hits += size_hits(diff, project.max_diff_lines)
     return sorted(set(hits), key=hits.index)
 
 
@@ -112,6 +128,11 @@ def gitleaks_hits(wt: Path) -> list[str]:
         return []
     proc = shell.run(["gitleaks", "protect", "--staged", "--no-banner"], cwd=wt, check=False)
     return ["secret: gitleaks reported a finding"] if proc.returncode != 0 else []
+
+
+def branch_hits(wt: Path, base: str, project: Project) -> list[str]:
+    diff = gitops.diff_vs_base(wt, base)
+    return secret_hits(diff) + size_hits(diff, project.max_diff_lines)
 
 
 def outside_plan(

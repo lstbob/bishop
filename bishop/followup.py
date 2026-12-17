@@ -17,7 +17,7 @@ def _send(factory, st: RunState, event: str, title: str, why: str, next_step: st
         why=why, detail="", run_folder=str(state.run_dir(cfg.workdir, st.owner, st.repo, st.number)),
         cost=st.cost_usd, next=next_step,
     )
-    notify.send(cfg, event, title, body, factory._log_plain, now)
+    notify.send(cfg, event, title, body, factory._log_plain, now, ref=_ref(st))
 
 
 def _release(cfg, st: RunState) -> dict[str, str]:

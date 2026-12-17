@@ -239,6 +239,21 @@ def _candidates(factory, group: Group) -> list[str]:
     return result
 
 
+def _targets(candidates: list[str], group: Group) -> list[str]:
+    sources = {gh.parse_ref(e["ref"], None)[:2] for e in group.entries}
+    if all(gh.repo_visibility(o, r) == "PUBLIC" for o, r in sources):
+        return list(candidates)
+    return [c for c in candidates if gh.repo_visibility(*c.split("/", 1)) != "PUBLIC"]
+
+
+def _secret_check(wt: Path, log) -> list[str]:
+    shell.run(["git", "-C", str(wt), "add", "-A"])
+    diff = shell.run(["git", "-C", str(wt), "diff", "--cached"]).stdout
+    if not guards.gitleaks_available():
+        log("improve: gitleaks is not installed; only the built-in secret patterns ran")
+    return guards.secret_hits(diff) + guards.gitleaks_hits(wt)
+
+
 def _base_branch(mirror: Path) -> str:
     if gitops.remote_branch_exists(mirror, "develop"):
         return "develop"
@@ -260,6 +275,13 @@ def run_one(factory, group: Group, now: datetime | None = None) -> dict | None:
     attempts = prev.get("attempts", 0)
 
     candidates = _candidates(factory, group)
+    targets = _targets(candidates, group)
+    if not targets:
+        log(f"improve {group.sig[:8]}: no fix — no target repository has a matching visibility")
+        return _record(
+            cfg.workdir, group.sig, now, status="no_fix",
+            reason="no target repository has a matching visibility", attempts=attempts,
+        )
     mirrors = {c: gitops.ensure_mirror(cfg.workdir, *c.split("/", 1)) for c in candidates}
     run_dirs: list[Path] = []
     for e in group.entries:
@@ -272,7 +294,7 @@ def run_one(factory, group: Group, now: datetime | None = None) -> dict | None:
         window_days=str(imp.window_days), signature=group.sig, entries=render_entries(group),
         harness_repo=imp.harness_repo, harness_dir=str(mirrors[imp.harness_repo]),
         repo_dirs="\n".join(f"- {c}: `{mirrors[c]}`" for c in candidates),
-        candidates=", ".join(candidates),
+        candidates=", ".join(targets),
     )
     result = _call(
         factory, role="improve", model=imp.model, prompt=text, schema=DIAGNOSE_SCHEMA,
@@ -281,7 +303,7 @@ def run_one(factory, group: Group, now: datetime | None = None) -> dict | None:
     )
     d = result.data
     cost = result.cost_usd
-    if d["decision"] != "fix" or d["target_repo"] not in candidates:
+    if d["decision"] != "fix" or d["target_repo"] not in targets:
         log(f"improve {group.sig[:8]}: no fix — {d.get('reason', '')}")
         return _record(cfg.workdir, group.sig, now, status="no_fix", reason=d.get("reason", ""), attempts=attempts)
 
@@ -346,8 +368,8 @@ def run_one(factory, group: Group, now: datetime | None = None) -> dict | None:
             changed += int(parts[0]) + int(parts[1])
     if changed > imp.max_diff_lines:
         return give_up(f"the change has {changed} lines, above the limit of {imp.max_diff_lines}")
-    if guards.gitleaks_hits(wt):
-        return give_up("gitleaks found a secret in the change")
+    if _secret_check(wt, log):
+        return give_up("a secret was found in the change")
 
     cmds = imp.verify.get(d["target_repo"], [])
 
@@ -372,6 +394,8 @@ def run_one(factory, group: Group, now: datetime | None = None) -> dict | None:
             if not ok:
                 return give_up("verification still fails: " + failure[:1500])
 
+    if _secret_check(wt, log):
+        return give_up("a secret was found in the change")
     gitops.commit_all(wt, data["commit_subject"], data["summary"], cfg.commit_trailer)
     gitops.push(wt, branch)
 
@@ -404,7 +428,7 @@ def run_one(factory, group: Group, now: datetime | None = None) -> dict | None:
             detail=d["cause"], run_folder=str(base), cost=cost,
             next="Review the pull request and merge it by hand. bishop does not merge it.",
         ),
-        log, now,
+        log, now, ref=f"{d['target_repo']}#{pr}",
     )
     log(f"improve {group.sig[:8]}: opened {pr_url}")
     return rec
@@ -432,7 +456,7 @@ def check_prs(factory, now: datetime | None = None) -> None:
                     run_folder=str(cfg.workdir / "improve" / sig), cost=0.0,
                     next="If the change is in the harness repository, update the bishop checkout and restart bishop-watch.",
                 ),
-                factory._log_plain, now,
+                factory._log_plain, now, ref=f"{rec['repo']}#{rec['pr']}",
             )
         elif state == "CLOSED":
             _record(cfg.workdir, sig, now, status="closed")

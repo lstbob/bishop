@@ -75,6 +75,7 @@ def run(f, ctx) -> str:
             raise Stop("needs_human", f"the {failed['gate']} gate fails after the merge of origin/{base} in {repo}")
         if guards.changed_paths(wt):
             gitops.commit_all(wt, f"Format after the merge of {base}", "", f.cfg.commit_trailer)
+        gate_stage.check_branch(ctx, repo, wt)
         gitops.push(wt, ctx.branch_for(repo))
         if repo in st.tests_commit:
             st.tests_commit[repo] = shell.run(["git", "-C", str(wt), "rev-parse", "HEAD"]).stdout.strip()

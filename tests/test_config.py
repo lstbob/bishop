@@ -220,5 +220,13 @@ class ConfigTest(unittest.TestCase):
                 load_config(root / "bishop.toml")
 
 
+class NotifyDetailTest(unittest.TestCase):
+    def test_unknown_detail_is_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            main = MAIN + '\n[notify]\ndetail = "loud"\n'
+            with self.assertRaisesRegex(ValueError, "unknown config value notify.detail"):
+                load_config(write_config(Path(d), main=main))
+
+
 if __name__ == "__main__":
     unittest.main()
