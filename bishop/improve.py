@@ -183,7 +183,7 @@ def render_entries(group: Group) -> str:
             f"Run folder: `{e.get('run_folder', '')}`"
         )
         if e.get("excerpt"):
-            block += f"\n\n```text\n{e['excerpt']}\n```"
+            block += "\n\n" + prompts.untrusted("failure-excerpt", e["excerpt"])
         blocks.append(block)
     return "\n\n".join(blocks)
 
@@ -379,7 +379,7 @@ def run_one(factory, group: Group, now: datetime | None = None) -> dict | None:
                 cmd, wt, cfg.limits.verify_timeout_sec, base=envmod.gate_env(cfg.agent.keep_env, cfg.workdir),
             )
             if code != 0:
-                return False, f"`{cmd}` failed:\n\n```\n{shell.tail(out, 60)}\n```"
+                return False, f"`{cmd}` failed:\n\n" + prompts.untrusted("verify-output", shell.tail(out, 60))
         return True, ""
 
     if cmds:

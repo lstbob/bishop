@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import shutil
+import tempfile
 from pathlib import Path
 
 from bishop import gitops, shell
@@ -18,6 +20,40 @@ COMPILE_ERROR = re.compile(r"(?i)error CS\d+|error TS\d+|SyntaxError|ImportError
 
 def _git(wt: Path, *args: str, check: bool = True) -> str:
     return shell.run(["git", "-C", str(wt), *args], check=check).stdout
+
+
+def snapshot(wt: Path) -> str:
+    """Return a tree id of the whole work tree, without a change to the real index."""
+    with tempfile.TemporaryDirectory() as tmp:
+        index = Path(tmp) / "index"
+        real = Path(_git(wt, "rev-parse", "--git-path", "index").strip())
+        if not real.is_absolute():
+            real = wt / real
+        env = {**os.environ, "GIT_INDEX_FILE": str(index)}
+        if real.is_file():
+            shutil.copy2(real, index)
+        else:
+            shell.run(["git", "-C", str(wt), "read-tree", "HEAD"], env=env)
+        shell.run(["git", "-C", str(wt), "add", "-A"], env=env)
+        return shell.run(["git", "-C", str(wt), "write-tree"], env=env).stdout.strip()
+
+
+def restore_snapshot(wt: Path, tree: str, log=None, what: str = "change") -> list[str]:
+    after = snapshot(wt)
+    if after == tree:
+        return []
+    out = _git(wt, "diff", "--name-status", "--no-renames", "-z", tree, after)
+    items = [i for i in out.split("\0") if i]
+    restored = []
+    for status, path in zip(items[0::2], items[1::2]):
+        if status.startswith("A"):
+            (wt / path).unlink(missing_ok=True)
+        else:
+            _git(wt, "restore", f"--source={tree}", "--worktree", "--", path)
+        restored.append(path)
+        if log:
+            log(f"reverted {what}: {path}")
+    return restored
 
 
 def changed_paths(wt: Path) -> list[str]:

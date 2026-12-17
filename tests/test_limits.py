@@ -86,7 +86,7 @@ class LedgerTests(unittest.TestCase):
 
 class CallTests(unittest.TestCase):
     def ctx(self, d):
-        return SimpleNamespace(st=RunState("o", "r", 7), rd=Path(d), wt=Path(d), writable=lambda: {})
+        return SimpleNamespace(prepared=True, st=RunState("o", "r", 7), rd=Path(d), wt=Path(d), writable=lambda: {})
 
     def call(self, f, ctx):
         with mock.patch.object(pipeline.prompts, "render", return_value="p"), \
@@ -135,6 +135,19 @@ class CallTests(unittest.TestCase):
             with mock.patch.object(agent, "call", return_value=result):
                 self.call(f, self.ctx(d))
             self.assertEqual(ledger.summary(Path(d))["by_ref"], {"o/r#7": 0.25})
+
+    def test_call_runs_prepare_before_the_agent(self):
+        from bishop.stages import workspace
+
+        with tempfile.TemporaryDirectory() as d:
+            f = make_factory(d)
+            ctx = self.ctx(d)
+            order = []
+            result = agent.AgentResult({}, "", 0.0, "", {})
+            with mock.patch.object(workspace, "prepare", side_effect=lambda *a: order.append("prepare")), \
+                    mock.patch.object(agent, "call", side_effect=lambda **kw: order.append("agent") or result):
+                self.call(f, ctx)
+            self.assertEqual(order, ["prepare", "agent"])
 
 
 class WallClockTests(unittest.TestCase):
@@ -221,10 +234,11 @@ class CircuitTests(unittest.TestCase):
 
     def test_cmd_watch_exit_code(self):
         args = SimpleNamespace(interval=1, once=True, complexity=None, reset_circuit=False, for_minutes=0)
-        with mock.patch.object(pipeline.Factory, "watch", return_value=False):
-            self.assertEqual(cli.cmd_watch(SimpleNamespace(), args), 3)
-        with mock.patch.object(pipeline.Factory, "watch", return_value=True):
-            self.assertEqual(cli.cmd_watch(SimpleNamespace(), args), 0)
+        with mock.patch.object(cli.tokencheck, "too_wide", return_value=[]):
+            with mock.patch.object(pipeline.Factory, "watch", return_value=False):
+                self.assertEqual(cli.cmd_watch(SimpleNamespace(), args), 3)
+            with mock.patch.object(pipeline.Factory, "watch", return_value=True):
+                self.assertEqual(cli.cmd_watch(SimpleNamespace(), args), 0)
 
     def test_should_start_skips(self):
         with tempfile.TemporaryDirectory() as d:

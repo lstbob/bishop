@@ -45,7 +45,7 @@ class ReadOnlyRevertTests(unittest.TestCase):
         self.logs = []
         self.f = pipeline.Factory(cfg, log=self.logs.append)
         self.ctx = SimpleNamespace(
-            st=RunState("o", "r", 1), rd=root / "rd", wt=self.wt, writable=lambda: {"r": self.wt},
+            prepared=True, st=RunState("o", "r", 1), rd=root / "rd", wt=self.wt, writable=lambda: {"r": self.wt},
         )
 
     def call(self, fake, read_only=True):
@@ -76,6 +76,20 @@ class ReadOnlyRevertTests(unittest.TestCase):
             return result()
 
         self.call(fake)
+        self.assertEqual((self.wt / "other.txt").read_text(), "mine\n")
+        self.assertFalse((self.wt / "new.txt").exists())
+
+    def test_a_deleted_file_and_a_second_change_to_a_dirty_file_are_restored(self):
+        (self.wt / "other.txt").write_text("mine\n")
+
+        def fake(**kw):
+            (self.wt / "tracked.txt").unlink()
+            (self.wt / "other.txt").write_text("agent\n")
+            (self.wt / "new.txt").write_text("x\n")
+            return result()
+
+        self.call(fake)
+        self.assertEqual((self.wt / "tracked.txt").read_text(), "one\n")
         self.assertEqual((self.wt / "other.txt").read_text(), "mine\n")
         self.assertFalse((self.wt / "new.txt").exists())
 

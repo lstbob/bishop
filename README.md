@@ -116,7 +116,9 @@ Review round 2 and later runs on `[models] rereview` (default `sonnet`) and read
 
 The table `[agent.efforts]` sets the effort for each role. The defaults are `high` for spec, review and security, `medium` for tests, implement and fix, and `low` for rate. All other roles use `[agent] effort`.
 
-`keep_env` in `[agent]` lists names of environment variables that bishop passes to agents and gate commands, although it removes them by default. bishop removes the GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`) and the Actions runner tokens from agents and gates. It also removes the Claude token from gates. It points `GH_CONFIG_DIR` to an empty folder in the work directory. Add `GH_CONFIG_DIR` to `keep_env` to keep your own value.
+`keep_env` in `[agent]` lists names of environment variables that bishop passes to agents and gate commands, although it removes them by default. bishop removes the GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`) and the Actions runner tokens from agents and gates. It also removes the Claude token from gates. It removes the packages token (`GITHUB_PACKAGES_TOKEN`) from agents. It points `GH_CONFIG_DIR` to an empty folder in the work directory. Add `GH_CONFIG_DIR` to `keep_env` to keep your own value.
+
+Gates and project commands run in `bash -c`, not in a login shell. Agents and gates get no global or system git config, no SSH agent and no git credential prompt. bishop disables git hooks and `core.fsmonitor` for all git calls, and it removes hooks and command or remote settings from each mirror before it fetches, commits or pushes. A `BISHOP_ENV` line from an e2e `up` command can set only names that start with `BISHOP_` or `E2E_`. After a read-only agent, bishop restores each file that the agent added, changed or deleted. bishop puts issue text, comments and logs in `<untrusted>` tags in the prompts.
 
 ## Install
 
@@ -219,6 +221,8 @@ bishop releases only when the checks pass. It opens the release PR into the main
 `max_file_mb` (default 5) in the project table stops large files: a staged file above the limit is a static check finding that the agent fixes.
 
 `no_checks_repos` in the project table lists the repos that have no CI. By default, bishop stops a run as `needs_human` when no check appears for a PR after `ci_appear_grace_sec`. For a listed repo, bishop accepts a PR without checks and merges the release PR without checks.
+
+`prepare` lists shell commands that bishop runs in each writable worktree before the first agent call each time it works on a run. They get the gate environment, so they can restore packages with `GITHUB_PACKAGES_TOKEN`. Agents do not get that token.
 
 ```toml
 review_paths = [".github/**", "**/package.json", "**/Security/**"]
@@ -348,7 +352,7 @@ With the factory setting `publish_state = true` (set in `cloud/config.toml`), bi
 Add these secrets to the `lstbob/bishop` repository:
 
 1. `BISHOP_GH_TOKEN`: a token with repo and workflow scopes on the target repositories. bishop uses it for git, PRs and labels. Agents and gates do not get it.
-2. `BISHOP_PACKAGES_TOKEN`: a personal access token (classic) with only the scope `read:packages`. bishop gives it to agents and gates as `GITHUB_PACKAGES_TOKEN`, for `dotnet restore` and the Docker builds. Do not give it more scopes, because agents can read it.
+2. `BISHOP_PACKAGES_TOKEN`: a personal access token (classic) with only the scope `read:packages`. bishop gives it to the gates and the project `prepare` commands as `GITHUB_PACKAGES_TOKEN`, for `dotnet restore` and the Docker builds. Agents do not get it. bishop does not start when the token has more scopes than `read:packages`.
 3. `CLAUDE_CODE_OAUTH_TOKEN`: the token from `claude setup-token`.
 
 The factory setting `executor` decides which watcher runs an issue:

@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from bishop import gitops
 from bishop.stages import gates as gate_stage, workspace
@@ -36,7 +37,8 @@ class RefreshSiblingsTest(unittest.TestCase):
             )
             ctx = SimpleNamespace(st=SimpleNamespace(repo="r", owner="o"), e2e_repo="", rd=rd, project=project)
             f = SimpleNamespace(cfg=SimpleNamespace(workdir=workdir))
-            gate_stage._ensure_needs(f, ctx, SimpleNamespace(needs_repos=["*"]))
+            with mock.patch.object(gitops, "sanitize"):
+                gate_stage._ensure_needs(f, ctx, SimpleNamespace(needs_repos=["*"]))
             self.assertEqual(git("log", "--format=%s", "-1", cwd=rd / "s"), "new")
             self.assertFalse((rd / "r").exists())
 
@@ -60,7 +62,8 @@ class RefreshContextTest(unittest.TestCase):
                                       default_branch="main")
             ctx = SimpleNamespace(st=SimpleNamespace(repo="r", owner="o"), e2e_repo="", rd=rd, project=project)
             f = SimpleNamespace(cfg=SimpleNamespace(workdir=workdir))
-            workspace.refresh_context(f, ctx)
+            with mock.patch.object(gitops, "sanitize"):
+                workspace.refresh_context(f, ctx)
             self.assertEqual(git("log", "--format=%s", "-1", cwd=rd / "deploy"), "new")
             self.assertFalse((rd / "r").exists())
 

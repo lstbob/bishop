@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from bishop import shell
+from bishop import env as envmod
 from bishop.config import Config
 from bishop.redact import redact
 
@@ -152,8 +153,8 @@ def send(
                 if not sent:
                     log(f"notify failed: {(proc.stderr or proc.stdout or '').strip()[:200]}")
             if note.command:
-                env = {**os.environ, "BISHOP_NOTIFY_TITLE": title, "BISHOP_NOTIFY_BODY": body}
-                proc = shell.run(["bash", "-lc", note.command], input=body, env=env, check=False, timeout=60)
+                env = envmod.gate_env(cfg.agent.keep_env, cfg.workdir, {"BISHOP_NOTIFY_TITLE": title, "BISHOP_NOTIFY_BODY": body})
+                proc = shell.run(["bash", "-c", note.command], input=body, env=env, check=False, timeout=60)
                 sent = sent or proc.returncode == 0
                 if proc.returncode != 0:
                     log(f"notify command failed: {(proc.stderr or '').strip()[:200]}")

@@ -60,7 +60,7 @@ def glob_exists(wt: Path, pattern: str) -> bool:
 def parse_env_lines(out: str) -> dict[str, str]:
     found = {}
     for line in out.splitlines():
-        match = re.match(r"^BISHOP_ENV\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line.strip())
+        match = re.match(r"^BISHOP_ENV\s+((?:BISHOP_|E2E_)[A-Za-z0-9_]*)=(.*)$", line.strip())
         if match:
             found[match.group(1)] = match.group(2)
     return found

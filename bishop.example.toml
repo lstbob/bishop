@@ -1,4 +1,5 @@
 include = ["projects/tsqr.toml"]
+# prepare = ["dotnet restore"]   # in a [[project]] table: commands that run once in each worktree before the agents
 
 [factory]
 workdir = "~/.bishop"

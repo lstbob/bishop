@@ -111,7 +111,7 @@ class SignatureTest(unittest.TestCase):
         self.assertEqual(len(one), len(hashlib.sha1(b"").hexdigest()))
 
     def test_env_lines_and_run_id(self):
-        self.assertEqual(gates.parse_env_lines("x\nBISHOP_ENV PORT=8080\nBISHOP_ENV A=b=c"), {"PORT": "8080", "A": "b=c"})
+        self.assertEqual(gates.parse_env_lines("x\nBISHOP_ENV BISHOP_PORT=8080\nBISHOP_ENV E2E_A=b=c"), {"BISHOP_PORT": "8080", "E2E_A": "b=c"})
         self.assertEqual(gates.run_id("Tsqr_UI", 3), "tsqr-ui-3")
 
     def test_gate_applies(self):
