@@ -124,7 +124,7 @@ def _skip_reason(gate) -> str:
 def _changed(ctx) -> list[str]:
     out = []
     for repo, wt in ctx.writable().items():
-        out += [p for _, p in globs.changed_files(wt, ctx.base_for(repo))]
+        out += globs.staged_paths(wt, ctx.base_for(repo))
     return out
 
 

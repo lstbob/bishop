@@ -15,7 +15,8 @@ from bishop.globs import glob_match
 DEPS_MANIFESTS = [
     "*.csproj", "Directory.Packages.props", "packages.lock.json", "package.json",
     "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "pyproject.toml", "requirements*.txt",
-    "go.mod", "Cargo.toml",
+    "go.mod", "Cargo.toml", "Directory.Build.props", "poetry.lock", "Pipfile", "Pipfile.lock",
+    "uv.lock", "go.sum", "Cargo.lock", "pom.xml", "build.gradle", "build.gradle.kts", "gradle.lockfile",
 ]
 
 
