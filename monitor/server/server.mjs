@@ -9,6 +9,7 @@ import {
 import { readGraph } from './graph.mjs';
 import { readCloud, clearCloudCache, startCloud, readAllRuns } from './cloud.mjs';
 import { checkPost, isValidRef } from './guards.mjs';
+import { peerGuard, tableReadable } from './peer.mjs';
 
 const PORT = Number(process.env.BISHOP_MONITOR_PORT) || 4310;
 const HOST = '127.0.0.1';
@@ -26,6 +27,8 @@ const MIME = {
 
 const MAX_BODY = 4096;
 const READONLY = process.env.BISHOP_MONITOR_READONLY === '1';
+const ALLOW_ANY_USER = process.env.BISHOP_MONITOR_ALLOW_ANY_LOCAL_USER === '1';
+const allowedPeer = peerGuard({ ownerUid: process.getuid?.(), allowAny: ALLOW_ANY_USER });
 
 const allowedHosts = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 
@@ -167,6 +170,10 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(403, { 'content-type': 'text/plain' }).end('forbidden host');
     return;
   }
+  if (!(await allowedPeer(req.socket))) {
+    res.writeHead(403, { 'content-type': 'text/plain' }).end('forbidden user');
+    return;
+  }
   const { pathname } = new URL(req.url ?? '/', `http://${HOST}:${PORT}`);
   if (req.method === 'POST') {
     try {
@@ -190,4 +197,9 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`bishop-monitor listening on http://${HOST}:${PORT}`);
+  if (!ALLOW_ANY_USER) {
+    tableReadable().then((ok) => {
+      if (!ok) console.error('bishop-monitor: cannot read /proc/net/tcp, so it rejects every request. Set BISHOP_MONITOR_ALLOW_ANY_LOCAL_USER=1 to allow every local user.');
+    });
+  }
 });
