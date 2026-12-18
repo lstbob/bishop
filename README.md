@@ -370,7 +370,7 @@ The factory setting `executor` decides which watcher runs an issue:
 
 With `cloud` or `local`, a watcher skips an issue in progress, paused or in spec review when it has no run state for it. Another watcher owns that run.
 
-An open circuit stops the chain. To reset the circuit, start the workflow by hand with `reset_circuit` set.
+An open circuit stops the chain. To reset the circuit, start the workflow by hand with `reset_circuit` set. To start an issue again from the start, start the workflow by hand and put its reference in `clean`, for example `lstbob/tsqr-autheo#73`. The job deletes the run folder of the issue, removes the stop labels and adds the label `bishop` again before the watcher starts. Use it when a retry would repeat the same stop.
 
 Warning: the agents run commands on the runner. Use a token with the smallest scope that works.
 
