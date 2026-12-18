@@ -109,6 +109,7 @@ api = ["sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); [ -n \"$s
 ui = []
 timeout_sec = 3000
 infra_patterns = ["^stack-up: ", "^ci-prepare: "]
+env_prefixes = ["BISHOP_", "E2E_", "TSQR_"]
 
 [project.e2e.repos."tsqr-ui"]
 features_dir = "e2e/features"

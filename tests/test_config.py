@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bishop.config import TestProof, load_config
+from bishop.config import E2ECfg, TestProof, load_config
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -226,6 +226,31 @@ class ConfigTest(unittest.TestCase):
             (root / "projects" / "p.toml").write_text(PROJECT + '\n[project.e2e]\ninfra_patterns = ["("]\n')
             with self.assertRaisesRegex(ValueError, "e2e.infra_patterns: invalid pattern"):
                 load_config(root / "bishop.toml")
+
+    def test_e2e_env_prefixes_default(self):
+        self.assertEqual(E2ECfg().env_prefixes, ["BISHOP_", "E2E_"])
+
+    def test_tsqr_e2e_accepts_tsqr_env_names(self):
+        cfg = load_config(ROOT / "cloud" / "config.toml")
+        for repo in ("tsqr-autheo", "tsqr-ui", "tsqr-deploy"):
+            with self.subTest(repo=repo):
+                self.assertEqual(cfg.e2e_for(cfg.projects[0], repo).env_prefixes, ["BISHOP_", "E2E_", "TSQR_"])
+
+    def test_invalid_env_prefix(self):
+        bodies = [
+            '\n[project.e2e]\nenv_prefixes = ["tsqr_"]\n',
+            '\n[project.e2e]\nenv_prefixes = ["PATH"]\n',
+            '\n[project.e2e]\nenv_prefixes = [""]\n',
+            '\n[project.e2e.repos."x"]\nenv_prefixes = ["_X_"]\n',
+        ]
+        for body in bodies:
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                (root / "projects").mkdir()
+                (root / "bishop.toml").write_text(MAIN.format(work=d))
+                (root / "projects" / "p.toml").write_text(PROJECT + body)
+                with self.assertRaisesRegex(ValueError, "e2e.env_prefixes: invalid prefix"):
+                    load_config(root / "bishop.toml")
 
 
 class NotifyDetailTest(unittest.TestCase):
