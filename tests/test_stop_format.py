@@ -66,6 +66,20 @@ class RenderBodyTests(unittest.TestCase):
         self.assertNotIn("<details>", body)
 
 
+class PrLineTests(unittest.TestCase):
+    def test_links_each_pr(self):
+        self.assertEqual(
+            notify.pr_line("o", {"r": 5, "s": 6}, "ignored"),
+            "**PR:** [r#5](https://github.com/o/r/pull/5) · [s#6](https://github.com/o/s/pull/6)",
+        )
+
+    def test_none_with_reason(self):
+        self.assertEqual(notify.pr_line("o", {}, "why"), "**PR:** none yet (why)")
+
+    def test_none_without_reason(self):
+        self.assertEqual(notify.pr_line("o", {}), "**PR:** none yet")
+
+
 class HandleStopTests(unittest.TestCase):
     def test_long_reason(self):
         f = factory()
@@ -100,6 +114,62 @@ class HandleStopTests(unittest.TestCase):
         self.assertEqual(st.stop_text, "")
         self.assertNotIn("<details>", comment.call_args.args[3])
 
+    def stop_body(self, stop, prs=None, wip_note="", ci_url=""):
+        f = factory()
+        st = RunState("o", "r", 1)
+        st.prs = prs or {}
+        st.ci_url = ci_url
+        ctx = SimpleNamespace(st=st, rd=Path("/rd"), spec_only=False, issue=None)
+        with mock.patch.object(f, "notify_run"), mock.patch.object(f, "_push_wip", return_value=wip_note), \
+                mock.patch.object(f, "_record_failure"), \
+                mock.patch.object(pipeline.gh, "comment") as comment, \
+                mock.patch.object(pipeline.gh, "edit_labels"), mock.patch.object(pipeline.state, "save"):
+            f._handle_stop(ctx, stop)
+        return comment.call_args.args[3]
+
+    def test_stop_comment_links_the_pr_and_the_ci_run(self):
+        body = self.stop_body(pipeline.Stop("needs_human", "x"), prs={"r": 5}, ci_url="https://ci/1")
+        self.assertIn("**PR:** [r#5](https://github.com/o/r/pull/5)", body)
+        self.assertIn("**CI:** [last CI run](https://ci/1)", body)
+
+    def test_stop_comment_without_pr_gives_the_wip_note(self):
+        body = self.stop_body(pipeline.Stop("needs_human", "x"), wip_note="the branch has no work to push")
+        self.assertIn("**PR:** none yet (the branch has no work to push)", body)
+
+    def test_stop_without_publish_says_why_there_is_no_pr(self):
+        body = self.stop_body(pipeline.Stop("needs_human", "x", publish_work=False))
+        self.assertIn(f"**PR:** none yet ({pipeline.NO_PUSH_AFTER_STOP})", body)
+
+
+class HandleFailureTests(unittest.TestCase):
+    def failure_body(self, prs=None):
+        f = factory()
+        st = RunState("o", "r", 1)
+        st.node = "review"
+        st.prs = prs or {}
+        ctx = SimpleNamespace(st=st, rd=Path("/rd"), spec_only=False, issue=None)
+        with mock.patch.object(f, "notify_run"), mock.patch.object(f, "_record_failure"), \
+                mock.patch.object(pipeline.gh, "comment") as comment, \
+                mock.patch.object(pipeline.gh, "edit_labels"), mock.patch.object(pipeline.state, "save"):
+            f._handle_failure(ctx, RuntimeError("boom"))
+        return comment.call_args.args[3]
+
+    def test_failure_comment_links_the_pr(self):
+        body = self.failure_body(prs={"r": 9})
+        self.assertIn("### bishop failed", body)
+        self.assertIn("**PR:** [r#9](https://github.com/o/r/pull/9)", body)
+
+    def test_failure_comment_without_pr_says_why(self):
+        body = self.failure_body()
+        self.assertIn(f"**PR:** none yet ({pipeline.NO_PUSH_AFTER_FAILURE})", body)
+
+
+class StoppedCommentTests(unittest.TestCase):
+    def test_links_the_pr(self):
+        st = RunState("o", "r", 1)
+        st.prs = {"r": 5}
+        self.assertIn("**PR:** [r#5](https://github.com/o/r/pull/5)", pipeline.stopped_comment(st))
+
 
 class PushWipTests(unittest.TestCase):
     def setUp(self):
@@ -121,12 +191,13 @@ class PushWipTests(unittest.TestCase):
         with mock.patch.object(gh, "create_pr", return_value=9) as create, \
                 mock.patch.object(gh, "edit_labels") as labels, \
                 mock.patch.object(gitops, "push") as push:
-            f._push_wip(ctx)
+            note = f._push_wip(ctx)
         self.assertTrue(create.call_args.kwargs["draft"])
         self.assertEqual(create.call_args.args[4], "[WIP] Do it")
         push.assert_called_once()
         labels.assert_called_once_with("o", "r", 9, ["bishop:needs-human"], [])
         self.assertEqual(ctx.st.prs, {"r": 9})
+        self.assertEqual(note, "")
 
     def test_commits_uncommitted_work(self):
         f = factory()
@@ -145,7 +216,7 @@ class PushWipTests(unittest.TestCase):
         ctx = self.ctx()
         ctx.st.prs = {"r": 5}
         with mock.patch.object(gh, "create_pr") as create, mock.patch.object(gitops, "push") as push:
-            f._push_wip(ctx)
+            self.assertEqual(f._push_wip(ctx), "")
         create.assert_not_called()
         push.assert_not_called()
 
@@ -153,8 +224,9 @@ class PushWipTests(unittest.TestCase):
         f = factory()
         ctx = self.ctx()
         with mock.patch.object(gitops, "push", side_effect=RuntimeError("boom")):
-            f._push_wip(ctx)
+            note = f._push_wip(ctx)
         self.assertEqual(ctx.st.prs, {})
+        self.assertEqual(note, "the push failed: boom")
 
 
 class CiUrlTests(unittest.TestCase):
@@ -201,7 +273,7 @@ class PushWipSecretTests(unittest.TestCase):
             f = factory()
             with mock.patch.object(gh, "create_pr") as create, mock.patch.object(gitops, "push") as push, \
                     mock.patch.object(gitops, "commit_all") as commit:
-                f._push_wip(ctx)
+                note = f._push_wip(ctx)
             create.assert_not_called()
             push.assert_not_called()
             commit.assert_not_called()
@@ -209,6 +281,20 @@ class PushWipSecretTests(unittest.TestCase):
                 ["git", "-C", str(env.wt), "diff", "--cached", "--name-only"], capture_output=True, text=True
             ).stdout
             self.assertEqual(staged.strip(), "")
+            self.assertTrue(note.startswith("a check stopped the push: r: secret: k.txt"), note)
+
+    def test_no_work_gives_a_note(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Env(tmp)
+            ctx = env.ctx()
+            ctx.st.prs = {}
+            ctx.st.node = "converge"
+            ctx.issue = SimpleNamespace(title="Do it")
+            with mock.patch.object(gh, "create_pr") as create, mock.patch.object(gitops, "push") as push:
+                note = factory()._push_wip(ctx)
+        create.assert_not_called()
+        push.assert_not_called()
+        self.assertEqual(note, "the branch has no work to push")
 
 
 if __name__ == "__main__":

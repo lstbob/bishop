@@ -1,7 +1,7 @@
 """Finish node."""
 from __future__ import annotations
 
-from bishop import gh, mergegate, release, siblings, state
+from bishop import gh, mergegate, notify, release, siblings, state
 from bishop.graph import Stop
 
 
@@ -54,7 +54,7 @@ def run(f, ctx) -> str:
         tail = "bishop merged the PRs.\n"
     verdict = st.reviews[-1].get("verdict", "n/a") if st.reviews else "n/a"
     m = st.models
-    pr_lines = "\n".join(f"- {repo}#{pr}" for repo, pr in st.prs.items())
+    pr_lines = "\n".join(f"- {link}" for link in notify.pr_links(st.owner, st.prs))
     text = (
         f"**bishop shipped PRs for this issue:**\n{pr_lines}\n\n"
         f"- Complexity: {st.complexity} · spec: {m['plan']} · tests: {m['tests']} · "

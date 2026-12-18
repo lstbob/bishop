@@ -39,7 +39,8 @@ def _check_one(factory, st: RunState) -> None:
         st.awaiting_merge = False
         gh.comment(
             st.owner, st.repo, st.number,
-            "bishop: a PR of this run was closed without a merge. The run ends here.",
+            "bishop: a PR of this run was closed without a merge. The run ends here.\n\n"
+            + notify.pr_line(st.owner, st.prs),
         )
         gh.edit_labels(st.owner, st.repo, st.number, [], ["bishop:ready"])
         state.save(st, rd)
@@ -63,12 +64,12 @@ def _check_one(factory, st: RunState) -> None:
         gh.comment(
             st.owner, st.repo, st.number,
             f"**bishop could not release:** {exc}\n\nFix the cause, then add the label `bishop:retry`. "
-            "bishop continues with the repos that are not released yet.",
+            "bishop continues with the repos that are not released yet.\n\n" + notify.pr_line(st.owner, st.prs),
         )
         return
     for repo, pr in st.prs.items():
         gh.edit_labels(st.owner, repo, pr, ["bishop:merged"], ["bishop:ready"])
-    links = ", ".join(f"{st.owner}/{repo}#{pr}" for repo, pr in st.prs.items())
+    links = ", ".join(notify.pr_links(st.owner, st.prs))
     if released:
         versions = ", ".join(f"{repo} v{version}" for repo, version in released.items())
         tail, why = f"bishop released them: {versions}.", "merged by a person and released"

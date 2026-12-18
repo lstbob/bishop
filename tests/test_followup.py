@@ -73,7 +73,7 @@ class CheckAwaitingTests(unittest.TestCase):
             self.assertEqual(gh.close_issue.call_args.args[:3], ("o", "r", 7))
             self.assertEqual(
                 gh.close_issue.call_args.args[3],
-                "A person merged the PRs: o/r#107. bishop released them: r v0.2.0.",
+                "A person merged the PRs: [r#107](https://github.com/o/r/pull/107). bishop released them: r v0.2.0.",
             )
             gh.edit_labels.assert_any_call("o", "r", 107, ["bishop:merged"], ["bishop:ready"])
             gh.edit_labels.assert_any_call("o", "r", 7, ["bishop:merged"], ["bishop:ready"])
@@ -103,7 +103,9 @@ class CheckAwaitingTests(unittest.TestCase):
                 gh.pr_state.side_effect = lambda owner, repo, pr: "CLOSED" if repo == "s" else "MERGED"
                 followup.check_awaiting(f)
             gh.comment.assert_called_once_with(
-                "o", "r", 7, "bishop: a PR of this run was closed without a merge. The run ends here."
+                "o", "r", 7,
+                "bishop: a PR of this run was closed without a merge. The run ends here.\n\n"
+                "**PR:** [r#107](https://github.com/o/r/pull/107) · [s#108](https://github.com/o/s/pull/108)",
             )
             gh.edit_labels.assert_called_once_with("o", "r", 7, [], ["bishop:ready"])
             rel.assert_not_called()
@@ -136,6 +138,7 @@ class CheckAwaitingTests(unittest.TestCase):
                 followup.check_awaiting(f)
             gh.comment.assert_called_once()
             self.assertTrue(gh.comment.call_args.args[3].startswith("**bishop could not release:** the checks"))
+            self.assertIn("**PR:** [r#107](https://github.com/o/r/pull/107)", gh.comment.call_args.args[3])
             gh.close_issue.assert_not_called()
             send.assert_called_once()
             self.assertEqual(send.call_args.args[1], "failed")
