@@ -137,26 +137,28 @@ class PrepareEnvCommandTests(unittest.TestCase):
 
 
 class StartStackTests(unittest.TestCase):
-    def run_stack(self, codes, retries):
+    def run_stack(self, codes, retries, out="out", prefixes=("BISHOP_", "E2E_")):
+        self.logs = []
         f = SimpleNamespace(
-            cfg=SimpleNamespace(limits=SimpleNamespace(e2e_up_retries=retries)), _log=lambda st, msg: None,
+            cfg=SimpleNamespace(limits=SimpleNamespace(e2e_up_retries=retries)),
+            _log=lambda st, msg: self.logs.append(msg),
             gate_base_env=lambda: {},
         )
         ctx = SimpleNamespace(
             st=RunState("o", "r", 1), rd=Path("/rd"), wt=Path("/wt"), e2e_wt=None, project=None, e2e_repo="",
-            e2e=SimpleNamespace(up=["up"], down=[], timeout_sec=5),
+            e2e=SimpleNamespace(up=["up"], down=[], timeout_sec=5, env_prefixes=list(prefixes)),
         )
         gate = SimpleNamespace(cwd="")
         calls = []
 
         def fake(cmd, cwd, timeout, env=None, base=None):
             calls.append(cmd)
-            return codes[len(calls) - 1], "out"
+            return codes[len(calls) - 1], out
 
         with mock.patch.object(gate_stage, "_ensure_needs"), \
                 mock.patch.object(gate_stage, "_env", return_value={}), \
                 mock.patch.object(gate_stage.shell, "run_shell", fake):
-            _, failure = gate_stage._start_stack(f, ctx, gate)
+            self.extra, failure = gate_stage._start_stack(f, ctx, gate)
         return failure, calls
 
     def test_second_try_passes(self):
@@ -173,6 +175,20 @@ class StartStackTests(unittest.TestCase):
         failure, calls = self.run_stack([1, 0], 0)
         self.assertEqual(failure["retried"], 0)
         self.assertEqual(len(calls), 1)
+
+    def test_allowed_env_names_reach_the_gates(self):
+        out = "BISHOP_ENV TSQR_BASE_URL=http://127.0.0.1:5000\nBISHOP_ENV PATH=/tmp/evil\n"
+        failure, _ = self.run_stack([0], 0, out=out, prefixes=("BISHOP_", "E2E_", "TSQR_"))
+        self.assertIsNone(failure)
+        self.assertEqual(self.extra, {"TSQR_BASE_URL": "http://127.0.0.1:5000"})
+        self.assertEqual(len(self.logs), 1)
+        self.assertIn("ignored BISHOP_ENV names PATH", self.logs[0])
+
+    def test_no_log_when_every_env_name_is_allowed(self):
+        failure, _ = self.run_stack([0], 0, out="BISHOP_ENV BISHOP_DEPLOY_ENV=/x\n")
+        self.assertIsNone(failure)
+        self.assertEqual(self.extra, {"BISHOP_DEPLOY_ENV": "/x"})
+        self.assertEqual(self.logs, [])
 
 
 class CiRerunTests(unittest.TestCase):

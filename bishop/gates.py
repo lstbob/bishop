@@ -58,13 +58,22 @@ def glob_exists(wt: Path, pattern: str) -> bool:
     return next(wt.glob(pattern), None) is not None
 
 
-def parse_env_lines(out: str) -> dict[str, str]:
-    found = {}
+ENV_LINE = re.compile(r"^BISHOP_ENV\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+
+
+def parse_env_lines(out: str, prefixes: list[str]) -> tuple[dict[str, str], list[str]]:
+    found: dict[str, str] = {}
+    ignored: list[str] = []
     for line in out.splitlines():
-        match = re.match(r"^BISHOP_ENV\s+((?:BISHOP_|E2E_)[A-Za-z0-9_]*)=(.*)$", line.strip())
-        if match:
-            found[match.group(1)] = match.group(2)
-    return found
+        match = ENV_LINE.match(line.strip())
+        if not match:
+            continue
+        name = match.group(1)
+        if name.startswith(tuple(prefixes)):
+            found[name] = match.group(2)
+        elif name not in ignored:
+            ignored.append(name)
+    return found, ignored
 
 
 FAILURE_LINE = re.compile(

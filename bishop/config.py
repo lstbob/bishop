@@ -163,6 +163,7 @@ class E2ECfg:
     timeout_sec: int = 2400
     infra_patterns: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
+    env_prefixes: list[str] = field(default_factory=lambda: ["BISHOP_", "E2E_"])
     logs: list[str] = field(default_factory=list)
     enabled: bool = True
     repos: dict[str, dict] = field(default_factory=dict)
@@ -394,13 +395,21 @@ def _check_patterns(patterns: list[str]) -> None:
             raise ValueError(f"e2e.infra_patterns: invalid pattern {pattern}") from None
 
 
+def _check_prefixes(prefixes: list[str]) -> None:
+    for prefix in prefixes:
+        if not isinstance(prefix, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*_", prefix):
+            raise ValueError(f"e2e.env_prefixes: invalid prefix {prefix!r}")
+
+
 def _parse_e2e(data: dict) -> E2ECfg:
     repos = dict(data.get("repos", {}))
     allowed = {f.name for f in fields(E2ECfg)} - {"repos"}
     for name, override in repos.items():
         _check_keys(f"project.e2e.repos.{name}", override, allowed)
         _check_patterns(override.get("infra_patterns", []))
+        _check_prefixes(override.get("env_prefixes", []))
     _check_patterns(data.get("infra_patterns", []))
+    _check_prefixes(data.get("env_prefixes", []))
     return _fill("project.e2e", E2ECfg, {**data, "repos": repos})
 
 

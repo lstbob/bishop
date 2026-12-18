@@ -120,7 +120,7 @@ The table `[agent.efforts]` sets the effort for each role. The defaults are `hig
 
 `keep_env` in `[agent]` lists names of environment variables that bishop passes to agents and gate commands, although it removes them by default. bishop removes the GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`) and the Actions runner tokens from agents and gates. It also removes the Claude token from gates. It removes the packages token (`GITHUB_PACKAGES_TOKEN`) from agents. It points `GH_CONFIG_DIR` to an empty folder in the work directory. Add `GH_CONFIG_DIR` to `keep_env` to keep your own value.
 
-Gates and project commands run in `bash -c`, not in a login shell. Agents and gates get no global or system git config, no SSH agent and no git credential prompt. bishop disables git hooks and `core.fsmonitor` for all git calls, and it removes hooks and command or remote settings from each mirror before it fetches, commits or pushes. A `BISHOP_ENV` line from an e2e `up` command can set only names that start with `BISHOP_` or `E2E_`. After a read-only agent, bishop restores each file that the agent added, changed or deleted. bishop puts issue text, comments and logs in `<untrusted>` tags in the prompts.
+Gates and project commands run in `bash -c`, not in a login shell. Agents and gates get no global or system git config, no SSH agent and no git credential prompt. bishop disables git hooks and `core.fsmonitor` for all git calls, and it removes hooks and command or remote settings from each mirror before it fetches, commits or pushes. A `BISHOP_ENV` line from an e2e `up` command can set only names that start with a prefix in `env_prefixes` (default `BISHOP_` and `E2E_`). bishop ignores other names and logs them. After a read-only agent, bishop restores each file that the agent added, changed or deleted. bishop puts issue text, comments and logs in `<untrusted>` tags in the prompts.
 
 ## Install
 
@@ -186,19 +186,20 @@ To run the dashboard as a service too, copy `contrib/bishop-monitor.service` to 
 
 `bishop init` detects .NET, Node, Python, Go, Rust, Maven and Gradle and writes preset gates. Set `gates = "auto"` to use the presets. In `gates = "auto"` mode or with `preset_extend`, bishop detects the preset gates once from the base commit and keeps them in the run state.
 
-The `[project.e2e]` table sets the e2e suite. `repo` sets the repository that holds the suite. An empty value means the suite is in the same repo. Each repo can override any key in `[project.e2e.repos."<repo>"]`. Lists replace the default and `env` merges. Set `enabled = false` to turn e2e off for a repo. The text `{repo}` and `{sln_name}` (the solution name of the repo) work in `features_dir`, `hint` and the commands. `up` starts the stack and prints lines `BISHOP_ENV KEY=VALUE`. `down` stops the stack. `api` and `ui` run the tagged tests. `infra_patterns` is a list of regular expressions. A line of the e2e output that matches one of them is an infrastructure failure: bishop stops the run and calls no agent.
+The `[project.e2e]` table sets the e2e suite. `repo` sets the repository that holds the suite. An empty value means the suite is in the same repo. Each repo can override any key in `[project.e2e.repos."<repo>"]`. Lists replace the default and `env` merges. Set `enabled = false` to turn e2e off for a repo. The text `{repo}` and `{sln_name}` (the solution name of the repo) work in `features_dir`, `hint` and the commands. `up` starts the stack and prints lines `BISHOP_ENV KEY=VALUE`. `env_prefixes` lists the name prefixes that these lines can set (default `["BISHOP_", "E2E_"]`). Each prefix starts with an upper-case letter, has only upper-case letters, digits and `_`, and ends with `_`. `down` stops the stack. `api` and `ui` run the tagged tests. `infra_patterns` is a list of regular expressions. A line of the e2e output that matches one of them is an infrastructure failure: bishop stops the run and calls no agent.
 
 ```toml
 [project.e2e]
 repo = ""                       # "" = the suite is in the same repo
 features_dir = "e2e/features"
 up = ["bash e2e/up.sh"]         # prints lines "BISHOP_ENV KEY=VALUE"
+env_prefixes = ["BISHOP_", "E2E_"]  # names that BISHOP_ENV lines can set
 down = ["bash e2e/down.sh"]
 api = ["npx playwright test --grep @api"]
 ui = ["npx playwright test --grep @ui"]
 ```
 
-For tsqr, each repo owns its e2e suite. The .NET repos use Reqnroll, `tsqr-ui` uses `playwright-bdd`, and `tsqr-deploy` uses shell checks. The stack scripts are in `tsqr-deploy/e2e`.
+For tsqr, each repo owns its e2e suite. The .NET repos use Reqnroll, `tsqr-ui` uses `playwright-bdd`, and `tsqr-deploy` uses shell checks. The stack scripts are in `tsqr-deploy/e2e`. The tsqr project adds the prefix `TSQR_`, because `stack-up.sh` prints `TSQR_BASE_URL` and other `TSQR_` names.
 
 `test_support_globs` lists files such as solution and test project files. The tests-first guard keeps them, and the tamper guard does not lock them. The tamper guard locks every test file that exists at the tests commit (or at the base when no tests commit exists), not only the files of the tests agent.
 
