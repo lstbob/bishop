@@ -7,12 +7,13 @@ from unittest import mock
 
 from bishop import followup, notify, state
 from bishop.config import Limits, Notify
+from bishop import release
 from bishop.release import ReleaseBlocked
 from bishop.state import RunState
 
 
 def make_factory(workdir, auto_release=True):
-    project = SimpleNamespace(branching="gitflow", develop_branch="develop", default_branch="main", no_checks_repos=[])
+    project = SimpleNamespace(branching="gitflow", develop_branch="develop", default_branch="main", no_checks_repos=[], version_files=[])
     cfg = SimpleNamespace(
         workdir=Path(workdir), auto_release=auto_release, limits=Limits(), notify=Notify(), trigger_label="bishop",
         project_for=lambda owner, repo: project,
@@ -47,7 +48,7 @@ class CheckAwaitingTests(unittest.TestCase):
         return (
             mock.patch.object(followup, "gh"),
             mock.patch.object(followup.release, "release"),
-            mock.patch.object(followup.gitops, "ensure_mirror", return_value=Path("/m")),
+            mock.patch.object(release.gitops, "ensure_mirror", return_value=Path("/m")),
             mock.patch.object(followup.notify, "send"),
         )
 
@@ -66,6 +67,7 @@ class CheckAwaitingTests(unittest.TestCase):
                 poll_sec=f.cfg.limits.ci_poll_sec,
                 grace_sec=f.cfg.limits.ci_appear_grace_sec,
                 allow_no_checks=False,
+                version_files=[],
             )
             gh.close_issue.assert_called_once()
             self.assertEqual(gh.close_issue.call_args.args[:3], ("o", "r", 7))

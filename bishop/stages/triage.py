@@ -25,7 +25,7 @@ def run(f, ctx) -> str:
     st, issue = ctx.st, ctx.issue
     open_prs = gh.open_prs(st.owner, st.repo)
     states = dependency_states(ctx)
-    verdict, reason = rules.triage(issue, ctx.project, open_prs, states)
+    verdict, reason = rules.triage(issue, ctx.project, open_prs, states, trusted=f.trusted_authors(ctx.project.owner))
     st.triage = {"verdict": verdict, "reason": reason}
     if verdict == "skipped" and reason.startswith("blocked by"):
         raise Stop("waiting", reason)

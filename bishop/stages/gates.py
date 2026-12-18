@@ -1,10 +1,13 @@
 """Autoformat, static checks and the gate pass."""
 from __future__ import annotations
 
+import dataclasses
+import shutil
 import time
 from pathlib import Path
 
-from bishop import branching, gates, gitops, globs, guards, shell, speclint
+from bishop import branching, detect, gates, gh, gitops, globs, guards, mergegate, shell, speclint
+from bishop.config import Gate
 from bishop.graph import Stop
 
 
@@ -70,10 +73,10 @@ def static_pass(f, ctx) -> dict | None:
         hits = guards.static_checks(diff, ctx.project) + guards.gitleaks_hits(wt)
         secrets = [h for h in hits if h.startswith("secret:")]
         if secrets:
-            raise Stop("needs_human", "secret found in the change: " + "; ".join(secrets[:3]))
+            raise Stop("needs_human", "secret found in the change: " + "; ".join(secrets[:3]), publish_work=False)
         sizes = [h for h in hits if h.startswith("size:")]
         if sizes:
-            raise Stop("needs_human", sizes[0][len("size: "):])
+            raise Stop("needs_human", sizes[0][len("size: "):], publish_work=False)
         markers += [h[len("marker: "):] for h in hits if h.startswith("marker:")]
     if not markers:
         return None
@@ -81,6 +84,33 @@ def static_pass(f, ctx) -> dict | None:
         "gate": "static", "cmd": "static checks", "code": 1, "seconds": 0,
         "tail": "Fix these static check findings:\n" + "\n".join(f"- {m}" for m in markers),
     }
+
+
+def check_branch(ctx, repo: str, wt: Path) -> None:
+    """Stop the run before a push if the branch diff holds a secret or is too large."""
+    hits = guards.branch_hits(wt, ctx.base_for(repo), ctx.project)
+    secrets = [h for h in hits if h.startswith("secret:")]
+    if secrets:
+        raise Stop("needs_human", f"secret found in the branch {repo}: " + "; ".join(secrets[:3]), publish_work=False)
+    sizes = [h for h in hits if h.startswith("size:")]
+    if sizes:
+        raise Stop("needs_human", sizes[0][len("size: "):], publish_work=False)
+    base = ctx.base_for(repo)
+    held = mergegate.push_held(ctx.project, wt, base)
+    if not held:
+        return
+    diff = mergegate.held_diff(wt, base, held)
+    key = mergegate.digest(diff)
+    if ctx.st.push_approved.get(repo) == key:
+        return
+    ctx.st.push_pending[repo] = key
+    gh.comment(ctx.st.owner, ctx.st.repo, ctx.st.number, mergegate.render_hold(repo, held, diff))
+    raise Stop(
+        "needs_human",
+        f"the change in {repo} touches files in review_paths: {', '.join(held[:5])}; "
+        f"add the label {mergegate.PUSH_APPROVED_LABEL} to push it",
+        publish_work=False,
+    )
 
 
 def _skip_reason(gate) -> str:
@@ -94,7 +124,7 @@ def _skip_reason(gate) -> str:
 def _changed(ctx) -> list[str]:
     out = []
     for repo, wt in ctx.writable().items():
-        out += [p for _, p in globs.changed_files(wt, ctx.base_for(repo))]
+        out += globs.staged_paths(wt, ctx.base_for(repo))
     return out
 
 
@@ -145,9 +175,28 @@ def _stop_stack(f, ctx, gate, extra: dict[str, str]) -> None:
         )
 
 
+def base_presets(ctx) -> list[Gate] | None:
+    project, st = ctx.project, ctx.st
+    if project.gates_mode != "auto" and not project.preset_extend:
+        return None
+    if st.preset_gates is None:
+        tmp = ctx.rd / "base-tree"
+        shell.run(["git", "-C", str(ctx.wt), "worktree", "add", "--detach", str(tmp), f"origin/{ctx.base_for(st.repo)}"])
+        try:
+            st.preset_gates = [dataclasses.asdict(g) for g in detect.preset_gates(tmp)]
+        finally:
+            shell.run(["git", "-C", str(ctx.wt), "worktree", "remove", "--force", str(tmp)], check=False)
+            shutil.rmtree(tmp, ignore_errors=True)
+    return [Gate(**g) for g in st.preset_gates]
+
+
+def project_gates(f, ctx) -> list[Gate]:
+    return f.cfg.gates_for(ctx.project, ctx.st.repo, ctx.wt, preset=base_presets(ctx))
+
+
 def gate_pass(f, ctx) -> tuple[list[dict], dict | None]:
     st = ctx.st
-    all_gates = f.cfg.gates_for(ctx.project, st.repo, ctx.wt)
+    all_gates = project_gates(f, ctx)
     autoformat(f, ctx, all_gates)
     failed = static_pass(f, ctx)
     if failed:

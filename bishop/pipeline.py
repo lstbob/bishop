@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
-from bishop import agent, followup, gh, gitops, graph, guards, improve, ledger, notify, prompts, publish, shell, state, usage, values
+from bishop import agent, followup, gh, gitops, graph, guards, improve, ledger, mergegate, notify, prompts, publish, shell, state, usage, values
 from bishop import env as envmod
 from bishop.config import Config, E2ECfg, Project, e2e_for
 from bishop.graph import Stop
@@ -48,6 +48,7 @@ class Ctx:
     spec_only: bool = False
     focus: str = ""
     entered_at: float = 0.0
+    prepared: bool = False
 
     @property
     def wt(self) -> Path:
@@ -169,6 +170,7 @@ class Factory:
         if retry and st.stage in ("failed", "needs_human") and st.node:
             st.advance(state.last_checkpoint(st), RESUMED_BY_USER)
             st.gates = []
+            state.reset_budgets(st)
             st.claimed = False
             self._log(st, f"retry from node {st.node}")
         if st.stage in state.TERMINAL and not fresh:
@@ -231,6 +233,9 @@ class Factory:
             )
         st.claimed = True
 
+    def trusted_authors(self, owner: str) -> set[str]:
+        return set(self.cfg.trusted_authors or [owner])
+
     def trusted_labelers(self, owner: str) -> set[str]:
         return set(self.cfg.trusted_labelers or [owner])
 
@@ -256,7 +261,7 @@ class Factory:
     def check_trust(self, ctx: Ctx) -> None:
         st = ctx.st
         owner = ctx.project.owner
-        authors = set(self.cfg.trusted_authors or [owner])
+        authors = self.trusted_authors(owner)
         labelers = self.trusted_labelers(owner)
         trigger = self.cfg.trigger_label
         facts = gh.issue_trust_facts(st.owner, st.repo, st.number, trigger)
@@ -281,7 +286,7 @@ class Factory:
             next=notify.next_step(title_stage, ref), links=self._links(ctx), text=st.stop_text,
             where=f"node `{st.node}` · stage `{st.stage}`",
         )
-        notify.send(self.cfg, event, notify.stop_title(ref, title_stage, reason), body, self._log_plain, self.now())
+        notify.send(self.cfg, event, notify.stop_title(ref, title_stage, reason), body, self._log_plain, self.now(), ref=ref)
 
     def _links(self, ctx: Ctx) -> list[str]:
         st = ctx.st
@@ -301,9 +306,24 @@ class Factory:
                     continue
                 base = ctx.base_for(repo)
                 if gitops.has_changes(wt):
+                    shell.run(["git", "-C", str(wt), "add", "-A"])
+                    staged = shell.run(["git", "-C", str(wt), "diff", "--cached"]).stdout
+                    hits = guards.secret_hits(staged) + guards.size_hits(staged, ctx.project.max_diff_lines) + guards.gitleaks_hits(wt)
+                    if hits:
+                        shell.run(["git", "-C", str(wt), "reset", "-q"])
+                        self._log(st, f"WIP push skipped in {repo}: {'; '.join(hits[:3])}")
+                        continue
                     gitops.commit_all(wt, f"WIP: stopped at {st.node or 'unknown'}", short, self.cfg.commit_trailer)
                 ahead = shell.run(["git", "-C", str(wt), "rev-list", "--count", f"origin/{base}..HEAD"]).stdout
                 if int(ahead.strip() or 0) == 0:
+                    continue
+                hits = guards.branch_hits(wt, base, ctx.project)
+                if hits:
+                    self._log(st, f"WIP push skipped in {repo}: {'; '.join(hits[:3])}")
+                    continue
+                held = mergegate.push_held(ctx.project, wt, base)
+                if held and st.push_approved.get(repo) != mergegate.digest(mergegate.held_diff(wt, base, held)):
+                    self._log(st, f"WIP push skipped in {repo}: files in review_paths: {', '.join(held[:5])}")
                     continue
                 branch = ctx.branch_for(repo)
                 gitops.push(wt, branch)
@@ -346,7 +366,7 @@ class Factory:
         if stop.reason.startswith(PAUSED_PREFIX):
             self._finish_pause(ctx, stop.reason[len(PAUSED_PREFIX):])
             return
-        if stop.stage == "needs_human" and not ctx.spec_only:
+        if stop.stage == "needs_human" and not ctx.spec_only and stop.publish_work:
             self._push_wip(ctx)
         if not ctx.spec_only:
             if stop.stage == "waiting" and st.resume_after:
@@ -489,10 +509,15 @@ class Factory:
             raise Stop("waiting", PAUSED_PREFIX + gate.reason)
         if self.daily_budget_used():
             raise Stop("waiting", f"the daily budget of ${self.cfg.max_cost_usd_per_day:.2f} is used")
+        from bishop.stages import workspace
+
+        workspace.prepare(self, ctx)
         keep = bool(session) and self.cfg.agent.reuse_session
         before = {}
         if read_only:
-            before = {repo: set(guards.changed_paths(wt)) for repo, wt in ctx.writable().items() if wt is not None and wt.exists()}
+            before = {
+                repo: guards.snapshot(wt) for repo, wt in ctx.writable().items() if wt is not None and wt.exists()
+            }
         prior = (ctx.st.sessions.get(session) or {}) if keep else {}
         try:
             result = agent.call(
@@ -512,13 +537,10 @@ class Factory:
         except agent.AgentError:
             self._check_stop(ctx)
             raise
-        for repo, paths in before.items():
-            wt = ctx.writable()[repo]
-            new = sorted(set(guards.changed_paths(wt)) - paths)
-            if new:
-                guards.revert_paths(
-                    wt, new, lambda m: self._log(ctx.st, m), what=f"change by the read-only {role} agent",
-                )
+        for repo, tree in before.items():
+            guards.restore_snapshot(
+                ctx.writable()[repo], tree, lambda m: self._log(ctx.st, m), what=f"change by the read-only {role} agent",
+            )
         if result.usage:
             usage.save_snapshot(self.cfg.workdir, result.usage)
         self._check_stop(ctx)
@@ -739,7 +761,7 @@ class Factory:
                 self._log_plain(f"[{ref[1]}#{ref[2]}] approve label or comment failed: {exc}")
         return True
 
-    def resume(self, owner: str, repo: str, number: int) -> tuple[bool, str]:
+    def resume(self, owner: str, repo: str, number: int, approve_push: bool = False) -> tuple[bool, str]:
         ref = f"{owner}/{repo}#{number}"
         rd = state.run_dir(self.cfg.workdir, owner, repo, number)
         st = state.load(rd)
@@ -755,13 +777,18 @@ class Factory:
             st.claimed = False
             st.resume_after = ""
             st.gates = []
+            state.reset_budgets(st)
+            if approve_push:
+                st.push_approved = {**st.push_approved, **st.push_pending}
+                st.push_pending = {}
             (rd / "stop-requested").unlink(missing_ok=True)
             state.save(st, rd)
+            who = "a person approved the push of the held files" if approve_push else "a person resumed this run"
             try:
                 gh.edit_labels(owner, repo, number, [self.cfg.trigger_label],
                                ["bishop:needs-human", "bishop:failed", "bishop:paused"])
                 gh.comment(owner, repo, number,
-                           f"**bishop resumed:** a person resumed this run. "
+                           f"**bishop resumed:** {who}. "
                            f"The watcher continues it from the `{st.node or checkpoint}` step.")
             except Exception as exc:
                 self._log_plain(f"label or comment failed: {exc}")
@@ -770,31 +797,32 @@ class Factory:
         return True, f"{ref} is queued again from the {checkpoint} stage ({st.node or 'start'} step)"
 
     def _retry_by_label(self) -> None:
-        for project in self.cfg.projects:
-            for repo in project.repos:
-                try:
-                    numbers = [number for number, _title in gh.list_labeled(project.owner, repo, RETRY_LABEL)]
-                    local = self._local_numbers(project.owner, repo) if numbers else set()
-                except Exception as exc:
-                    self._log_plain(f"[{repo}] list failed: {exc}")
-                    continue
-                for number in numbers:
-                    if not self._runs_here(number, local):
-                        continue
-                    if not self._label_trusted((project.owner, repo, number), RETRY_LABEL):
-                        continue
-                    ok, text = self.resume(project.owner, repo, number)
-                    self._log_plain(f"retry by the label {RETRY_LABEL}: {text}")
+        for label, approve in ((RETRY_LABEL, False), (mergegate.PUSH_APPROVED_LABEL, True)):
+            for project in self.cfg.projects:
+                for repo in project.repos:
                     try:
-                        gh.edit_labels(project.owner, repo, number, [], [RETRY_LABEL])
-                        if not ok:
-                            gh.comment(
-                                project.owner, repo, number,
-                                f"**bishop did not retry:** {text}. To start a new run, add the label "
-                                f"`{self.cfg.trigger_label}`.",
-                            )
+                        numbers = [number for number, _title in gh.list_labeled(project.owner, repo, label)]
+                        local = self._local_numbers(project.owner, repo) if numbers else set()
                     except Exception as exc:
-                        self._log_plain(f"[{repo}#{number}] retry label or comment failed: {exc}")
+                        self._log_plain(f"[{repo}] list failed: {exc}")
+                        continue
+                    for number in numbers:
+                        if not self._runs_here(number, local):
+                            continue
+                        if not self._label_trusted((project.owner, repo, number), label):
+                            continue
+                        ok, text = self.resume(project.owner, repo, number, approve_push=approve)
+                        self._log_plain(f"retry by the label {label}: {text}")
+                        try:
+                            gh.edit_labels(project.owner, repo, number, [], [label])
+                            if not ok:
+                                gh.comment(
+                                    project.owner, repo, number,
+                                    f"**bishop did not retry:** {text}. To start a new run, add the label "
+                                    f"`{self.cfg.trigger_label}`.",
+                                )
+                        except Exception as exc:
+                            self._log_plain(f"[{repo}#{number}] retry label or comment failed: {exc}")
 
     def _mark_paused_items(self, gate: usage.Gate) -> None:
         notified = set(usage.read_pause(self.cfg.workdir).get("notified_refs", []))

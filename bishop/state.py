@@ -76,6 +76,11 @@ class RunState:
     sessions: dict = field(default_factory=dict)
     reviewed: dict = field(default_factory=dict)
     ci_reruns: int = 0
+    push_pending: dict = field(default_factory=dict)
+    push_approved: dict = field(default_factory=dict)
+    preset_gates: list | None = None
+    sync_pending: list = field(default_factory=list)
+    released: dict = field(default_factory=dict)
 
     def advance(self, stage: str, note: str = "") -> None:
         self.stage = stage
@@ -85,6 +90,22 @@ class RunState:
         if stage not in STAGES or self.stage not in STAGES:
             return False
         return STAGES.index(self.stage) >= STAGES.index(stage)
+
+
+NODE_COUNTERS = {
+    "spec": ("spec_fixes",), "spec_lint": ("spec_fixes",),
+    "tests_first": ("red_retries",), "red_check": ("red_retries",),
+    "review": ("review_round",), "security_review": ("security_round",),
+    "ci": ("ci_round", "ci_reruns"), "ci_fix": ("ci_round", "ci_reruns"),
+    "sync": ("sync_round",),
+}
+
+
+def reset_budgets(st: RunState) -> None:
+    """Give a resumed run a new time budget and new round counters for its current node."""
+    st.active_seconds = 0.0
+    for name in NODE_COUNTERS.get(st.node or "", ()):
+        setattr(st, name, 0)
 
 
 def run_dir(workdir: Path, owner: str, repo: str, number: int) -> Path:

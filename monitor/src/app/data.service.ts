@@ -9,7 +9,9 @@ export class LocalService {
   readonly log = signal<string[]>([]);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
+  readonly controlError = signal<string | null>(null);
   readonly busy = signal(false);
+  private inFlight = 0;
 
   stopRun(ref: string): void {
     this.control('/api/runs/stop', { ref });
@@ -41,29 +43,45 @@ export class LocalService {
       .subscribe({
         next: (r) => {
           this.busy.set(false);
-          this.error.set(null);
+          this.controlError.set(null);
           this.notice.set(r.output || 'Done.');
           this.refresh();
         },
         error: (e) => {
           this.busy.set(false);
-          this.error.set(`Control failed: ${e.error?.output || e.error?.error || e.message}`);
+          this.controlError.set(`Control failed: ${e.error?.output || e.error?.error || e.message}`);
           this.refresh();
         },
       });
   }
 
+  dismissControlError(): void {
+    this.controlError.set(null);
+  }
+
   refresh(): void {
+    if (this.inFlight > 0) return;
+    this.inFlight = 2;
     this.http.get<LocalData>('/api/local').subscribe({
       next: (d) => {
+        this.inFlight--;
         this.data.set(d);
         this.error.set(null);
       },
-      error: (e) => this.error.set(`Local API failed: ${e.message}`),
+      error: (e) => {
+        this.inFlight--;
+        this.error.set(`Local API failed: ${e.message}`);
+      },
     });
     this.http.get<LogData>('/api/log').subscribe({
-      next: (d) => this.log.set(d.lines),
-      error: (e) => this.error.set(`Log API failed: ${e.message}`),
+      next: (d) => {
+        this.inFlight--;
+        this.log.set(d.lines);
+      },
+      error: (e) => {
+        this.inFlight--;
+        this.error.set(`Log API failed: ${e.message}`);
+      },
     });
   }
 }
@@ -73,14 +91,21 @@ export class GithubService {
   private readonly http = inject(HttpClient);
   readonly data = signal<GithubData | null>(null);
   readonly error = signal<string | null>(null);
+  private inFlight = false;
 
   refresh(): void {
+    if (this.inFlight) return;
+    this.inFlight = true;
     this.http.get<GithubData>('/api/github').subscribe({
       next: (d) => {
+        this.inFlight = false;
         this.data.set(d);
         this.error.set(null);
       },
-      error: (e) => this.error.set(`GitHub API failed: ${e.message}`),
+      error: (e) => {
+        this.inFlight = false;
+        this.error.set(`GitHub API failed: ${e.message}`);
+      },
     });
   }
 }
@@ -91,15 +116,27 @@ export class CloudService {
   readonly data = signal<CloudData | null>(null);
   readonly error = signal<string | null>(null);
   readonly notice = signal<string | null>(null);
+  readonly controlError = signal<string | null>(null);
   readonly busy = signal(false);
+  private inFlight = false;
+
+  dismissControlError(): void {
+    this.controlError.set(null);
+  }
 
   refresh(): void {
+    if (this.inFlight) return;
+    this.inFlight = true;
     this.http.get<CloudData>('/api/cloud').subscribe({
       next: (d) => {
+        this.inFlight = false;
         this.data.set(d);
         this.error.set(null);
       },
-      error: (e) => this.error.set(`Cloud API failed: ${e.message}`),
+      error: (e) => {
+        this.inFlight = false;
+        this.error.set(`Cloud API failed: ${e.message}`);
+      },
     });
   }
 
@@ -113,13 +150,13 @@ export class CloudService {
       .subscribe({
         next: (r) => {
           this.busy.set(false);
-          this.error.set(null);
+          this.controlError.set(null);
           this.notice.set(r.output);
           this.refresh();
         },
         error: (e) => {
           this.busy.set(false);
-          this.error.set(`Cloud start failed: ${e.error?.output || e.error?.error || e.message}`);
+          this.controlError.set(`Cloud start failed: ${e.error?.output || e.error?.error || e.message}`);
         },
       });
   }

@@ -25,3 +25,8 @@ def render(name: str, **values: str) -> str:
     if missing:
         raise KeyError(f"missing prompt value: {', '.join(sorted(set(missing)))}")
     return text
+
+
+def untrusted(kind: str, text: str) -> str:
+    safe = text.replace("</untrusted", "<\\/untrusted")
+    return f'<untrusted kind="{kind}">\n{safe}\n</untrusted>'

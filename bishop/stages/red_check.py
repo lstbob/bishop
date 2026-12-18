@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import time
 
-from bishop import gates, guards, speclint
+from bishop import gates, guards, prompts, speclint
 from bishop.graph import Stop
+from bishop.stages import gates as gate_stage
 
 
 def _unit_gate(f, ctx):
-    for gate in f.cfg.gates_for(ctx.project, ctx.st.repo, ctx.wt):
+    for gate in gate_stage.project_gates(f, ctx):
         if gate.name == "unit" or gate.name.endswith(":unit"):
             return gate
     return None
@@ -67,6 +68,6 @@ def run(f, ctx) -> str:
         _record(st, "pass", "the existing and new tests pass before the refactor", seconds)
         return "ok"
     if st.red_retries < 1:
-        return _retry(st, "The tests must keep passing for a refactor. Output tail:\n```\n" + last["tail"] + "\n```")
+        return _retry(st, "The tests must keep passing for a refactor. Output tail:\n" + prompts.untrusted("test-output", last["tail"]))
     _record(st, "fail", last["tail"], seconds)
     raise Stop("needs_human", "the tests fail on the unchanged code: " + _first_error(last["tail"]))

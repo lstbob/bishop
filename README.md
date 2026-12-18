@@ -47,7 +47,7 @@ Square nodes are scripts. Round nodes call a model. The hexagon is the optional 
 | pr | script | Opens one PR per changed repo, with the requirements, the traceability and the gates. |
 | ci / ci_fix | script / model | Waits for continuous integration (CI). Runs two converge passes on a failure. |
 | sync | model + script | Merges the base branch into the PR branch when it moved. A fix agent resolves conflicts. The gates run again, bishop pushes, and CI runs again. Stops after `max_sync_rounds` (3). |
-| finish | script | Merges the PRs when `auto_merge` is on and no file matches `review_paths`; otherwise marks them ready and sets `bishop:ready`. With `auto_release`, releases `develop` into `main` after the checks of the release PR pass. After a merge, the other runs of the same repo that wait for a merge go back to sync. |
+| finish | script | Merges the PRs when `auto_merge` is on and no file matches `review_paths`; otherwise marks them ready and sets `bishop:ready`. Also holds a PR that changes a test support file after the tests commit. With `auto_release`, releases `develop` into `main` after the checks of the release PR pass. After a merge, the other runs of the same repo that wait for a merge go back to sync. |
 
 ## Verify left
 
@@ -65,6 +65,8 @@ The end-to-end (e2e) tests run at two levels. The first level is the application
 | e2e-api | When the spec has `@api` scenarios or the issue changes an endpoint. |
 | e2e-ui | When the spec says the issue changes the UI. |
 | deps | When the diff changes a dependency manifest. Fails on a high or critical vulnerability. |
+
+The dependency gate runs when a manifest or lock file differs from the base, including staged work that is not committed yet. The .NET audit reads the JSON output of `dotnet list package --vulnerable`, fails on a High or Critical finding, and also fails when the command itself fails.
 
 ## Spec-driven development
 
@@ -116,7 +118,9 @@ Review round 2 and later runs on `[models] rereview` (default `sonnet`) and read
 
 The table `[agent.efforts]` sets the effort for each role. The defaults are `high` for spec, review and security, `medium` for tests, implement and fix, and `low` for rate. All other roles use `[agent] effort`.
 
-`keep_env` in `[agent]` lists names of environment variables that bishop passes to agents and gate commands, although it removes them by default. bishop removes the GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`) and the Actions runner tokens from agents and gates. It also removes the Claude token from gates. It points `GH_CONFIG_DIR` to an empty folder in the work directory. Add `GH_CONFIG_DIR` to `keep_env` to keep your own value.
+`keep_env` in `[agent]` lists names of environment variables that bishop passes to agents and gate commands, although it removes them by default. bishop removes the GitHub token (`GH_TOKEN`, `GITHUB_TOKEN`) and the Actions runner tokens from agents and gates. It also removes the Claude token from gates. It removes the packages token (`GITHUB_PACKAGES_TOKEN`) from agents. It points `GH_CONFIG_DIR` to an empty folder in the work directory. Add `GH_CONFIG_DIR` to `keep_env` to keep your own value.
+
+Gates and project commands run in `bash -c`, not in a login shell. Agents and gates get no global or system git config, no SSH agent and no git credential prompt. bishop disables git hooks and `core.fsmonitor` for all git calls, and it removes hooks and command or remote settings from each mirror before it fetches, commits or pushes. A `BISHOP_ENV` line from an e2e `up` command can set only names that start with `BISHOP_` or `E2E_`. After a read-only agent, bishop restores each file that the agent added, changed or deleted. bishop puts issue text, comments and logs in `<untrusted>` tags in the prompts.
 
 ## Install
 
@@ -180,7 +184,7 @@ To run the dashboard as a service too, copy `contrib/bishop-monitor.service` to 
 
 ## Any project
 
-`bishop init` detects .NET, Node, Python, Go, Rust, Maven and Gradle and writes preset gates. Set `gates = "auto"` to use the presets.
+`bishop init` detects .NET, Node, Python, Go, Rust, Maven and Gradle and writes preset gates. Set `gates = "auto"` to use the presets. In `gates = "auto"` mode or with `preset_extend`, bishop detects the preset gates once from the base commit and keeps them in the run state.
 
 The `[project.e2e]` table sets the e2e suite. `repo` sets the repository that holds the suite. An empty value means the suite is in the same repo. Each repo can override any key in `[project.e2e.repos."<repo>"]`. Lists replace the default and `env` merges. Set `enabled = false` to turn e2e off for a repo. The text `{repo}` and `{sln_name}` (the solution name of the repo) work in `features_dir`, `hint` and the commands. `up` starts the stack and prints lines `BISHOP_ENV KEY=VALUE`. `down` stops the stack. `api` and `ui` run the tagged tests. `infra_patterns` is a list of regular expressions. A line of the e2e output that matches one of them is an infrastructure failure: bishop stops the run and calls no agent.
 
@@ -196,7 +200,7 @@ ui = ["npx playwright test --grep @ui"]
 
 For tsqr, each repo owns its e2e suite. The .NET repos use Reqnroll, `tsqr-ui` uses `playwright-bdd`, and `tsqr-deploy` uses shell checks. The stack scripts are in `tsqr-deploy/e2e`.
 
-`test_support_globs` lists files such as solution and test project files. The tests-first guard keeps them, and the tamper guard does not lock them.
+`test_support_globs` lists files such as solution and test project files. The tests-first guard keeps them, and the tamper guard does not lock them. The tamper guard locks every test file that exists at the tests commit (or at the base when no tests commit exists), not only the files of the tests agent.
 
 ## Requirements for target repositories
 
@@ -214,11 +218,13 @@ The tsqr project keeps a log of the issues that stopped its runs in `tsqr-sdlc/b
 
 bishop releases only when the checks pass. It opens the release PR into the main branch, waits for its checks (`ci_timeout_sec`), and merges it only when they pass. A PR without checks stops the run, unless the repo is in `no_checks_repos`. If the checks fail, the release PR stays open and the run stops with `release failed`.
 
-`review_paths` in the project table lists glob patterns for files that need a review by a person. If a PR changes such a file, bishop does not merge it, even with `auto_merge = true`. It labels the PR `bishop:ready`, and a person merges it.
+`review_paths` in the project table lists glob patterns for files that need a review by a person. If a PR changes such a file, bishop does not merge it, even with `auto_merge = true`. It labels the PR `bishop:ready`, and a person merges it. bishop also applies a safe default list (workflows, project and solution files, Dockerfiles, compose files, shell scripts, package manifests and lock files) unless the project sets `review_defaults = false`. Matching ignores case and checks both paths of a rename. If a change touches such a file, bishop stops before the push, posts the diff of those files on the issue, and waits. Add the label `bishop:push-approved` to push that exact change; if the diff changes later, bishop asks again. A person still merges the PR. A change to a test support file after the tests commit also holds the merge.
 
 `max_file_mb` (default 5) in the project table stops large files: a staged file above the limit is a static check finding that the agent fixes.
 
 `no_checks_repos` in the project table lists the repos that have no CI. By default, bishop stops a run as `needs_human` when no check appears for a PR after `ci_appear_grace_sec`. For a listed repo, bishop accepts a PR without checks and merges the release PR without checks.
+
+`prepare` lists shell commands that bishop runs in each writable worktree before the first agent call each time it works on a run. They get the gate environment, so they can restore packages with `GITHUB_PACKAGES_TOKEN`. Agents do not get that token.
 
 ```toml
 review_paths = [".github/**", "**/package.json", "**/Security/**"]
@@ -248,19 +254,21 @@ Other commands:
 - `bishop usage [--refresh]` shows the usage windows and the pause state.
 - `bishop pause` pauses bishop until `bishop approve`. After a manual pause, `bishop approve` only removes that pause. The usage pause at `usage_pause_at` stays active.
 - `bishop stop OWNER/REPO#N` stops one run. The run goes to `needs_human`. Continue it with `bishop run --retry OWNER/REPO#N`.
-- `bishop resume OWNER/REPO#N` queues a run in `needs_human` or `failed` again. The watcher continues it from its last step.
+- `bishop resume OWNER/REPO#N` queues a run in `needs_human` or `failed` again. The watcher continues it from its last step. A retry or a resume gives the run a new time budget and new round counters for the step where it stopped.
 
 `max_parallel` must be 1, 2, or 3.
 
 ## Notifications
 
-The `[notify]` table in the main config sets who gets a message. `on` lists the events: `failed`, `circuit_open`, `daily_budget`, `done`, `review_needed`, `waiting_limit`, `improve_pr`, `improve_merged`. bishop starts the workflow `.github/workflows/notify.yml` of `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. A `needs_human` stop sends no notification: bishop writes the stop comment on the issue and adds the label `bishop:needs-human`. `command` is an optional shell hook. It gets `BISHOP_NOTIFY_TITLE`, `BISHOP_NOTIFY_BODY` and the body on stdin. bishop does not send the same event for the same run twice in 24 hours. Run `bishop notify-test` to test the setup.
+The `[notify]` table in the main config sets who gets a message. `on` lists the events: `failed`, `circuit_open`, `daily_budget`, `done`, `review_needed`, `waiting_limit`, `improve_pr`, `improve_merged`. bishop starts the workflow `.github/workflows/notify.yml` of `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. A `needs_human` stop sends no notification: bishop writes the stop comment on the issue and adds the label `bishop:needs-human`. `command` is an optional shell hook. It gets `BISHOP_NOTIFY_TITLE`, `BISHOP_NOTIFY_BODY` and the body on stdin. bishop does not send the same event for the same run twice in 24 hours. Run `bishop notify-test` to test the setup. `detail` sets what an alert holds. `minimal` (the default) sends only the event and the issue reference. `full` adds the reason, the links, the run folder and the log tail. bishop masks secrets in each title and body.
 
 When bishop does not merge a PR (a file matches `review_paths`, or `auto_merge` is off), it sends `review_needed` with the reason, the held files, and the links. bishop opens PRs with your GitHub account, so GitHub itself does not notify you about them. After you merge, the watcher releases (with `auto_release`) and closes the issue. A PR closed without a merge ends the run.
 
+bishop reads the release version from the project files that the project table lists in `version_files` (glob patterns, for example `["src/**/*.csproj"]`). It reads `<Version>` in `.csproj`, `.fsproj` or `.props` files, and `version` in `pyproject.toml` or `package.json`. If the files and the newest `v*` tag show the same version, bishop raises the patch number and commits the change on the release branch. If the files show a higher version, bishop releases that version. If they show a lower version, or the files disagree, bishop stops the release. Without `version_files`, bishop uses the newest `v*` tag. A retry continues the release with the repos that are not released yet.
+
 bishop sends `done` when a run finishes, only if `on` lists `done`. The cloud config lists `done`, so each successful cloud run sends an email. The workflow closes a `done` alert issue at once, so it does not stay open.
 
-A stop reason is one short line. The full text of the agent goes into a folded `Full text` block in the issue comment and in the alert. The comment links the PRs and the last CI run. If a run stops before it has a PR, bishop commits the work so far, pushes the branch, and opens a draft PR with the label `bishop:needs-human`.
+A stop reason is one short line. The full text of the agent goes into a folded `Full text` block in the issue comment and in the alert. The comment links the PRs and the last CI run. If a run stops before it has a PR, bishop commits the work so far, pushes the branch, and opens a draft PR with the label `bishop:needs-human`. bishop does not push after a secret or size stop, and it scans the work for secrets before the WIP push. Before each push, bishop scans the full branch diff against the base branch for secrets and size.
 
 The `[project.graph]` table changes the graph. The example skips the spec gate and adds a license check after converge.
 
@@ -282,7 +290,7 @@ When one signature repeats `min_count` times in `min_refs` or more issues within
 4. bishop commits, pushes, and opens the PR. Without `verify` commands, the PR is a draft. bishop never merges these PRs.
 5. bishop sends `improve_pr` when it opens the PR and `improve_merged` when a person merges it. Add both events to `[notify] on` to get an email.
 
-If the diagnosis finds no safe fix, bishop records `no_fix` and does not try again within the window. After a merged or closed PR, only new failures count. bishop tries `max_attempts` times for each signature.
+If the diagnosis finds no safe fix, bishop records `no_fix` and does not try again within the window. After a merged or closed PR, only new failures count. bishop tries `max_attempts` times for each signature. If a failure comes from a private repository, bishop opens the improve issue only in a repository that is not public.
 
 A fix never weakens a test, a gate, a review, a limit, or a security check.
 
@@ -348,7 +356,7 @@ With the factory setting `publish_state = true` (set in `cloud/config.toml`), bi
 Add these secrets to the `lstbob/bishop` repository:
 
 1. `BISHOP_GH_TOKEN`: a token with repo and workflow scopes on the target repositories. bishop uses it for git, PRs and labels. Agents and gates do not get it.
-2. `BISHOP_PACKAGES_TOKEN`: a personal access token (classic) with only the scope `read:packages`. bishop gives it to agents and gates as `GITHUB_PACKAGES_TOKEN`, for `dotnet restore` and the Docker builds. Do not give it more scopes, because agents can read it.
+2. `BISHOP_PACKAGES_TOKEN`: a personal access token (classic) with only the scope `read:packages`. bishop gives it to the gates and the project `prepare` commands as `GITHUB_PACKAGES_TOKEN`, for `dotnet restore` and the Docker builds. Agents do not get it. bishop does not start when the token has more scopes than `read:packages`.
 3. `CLAUDE_CODE_OAUTH_TOKEN`: the token from `claude setup-token`.
 
 The factory setting `executor` decides which watcher runs an issue:
@@ -373,7 +381,7 @@ Limits of the cloud watcher:
 4. The cloud watcher measures the Claude usage with its own token. Its numbers can be different from the numbers of a local watcher.
 5. GitHub can delay or drop scheduled runs. The chain does not depend on the schedule.
 
-The e2e stack needs an env file. The tsqr project starts it in two steps: if the file in `BISHOP_DEPLOY_ENV` does not exist, the first command writes one with `tsqr-deploy/e2e/ci-prepare.sh` into the temp folder of the runner (`RUNNER_TEMP`), outside the work folder that the cache keeps. The file holds generated secrets, so it must not go into the cache.
+The e2e stack needs an env file. The tsqr project starts it in two steps: if the file in `BISHOP_DEPLOY_ENV` does not exist, the first command writes one with `tsqr-deploy/e2e/ci-prepare.sh` into the temp folder of the runner (`RUNNER_TEMP`), outside the work folder that the cache keeps. The file holds generated secrets, so it must not go into the cache. The tsqr project does not set `BISHOP_DEPLOY_ENV`, so every e2e run makes its env file from the current `.env.example` of tsqr-deploy.
 
 ## Trusted issues
 
@@ -386,6 +394,8 @@ bishop runs an issue only when these 3 conditions are true:
 If a condition is false, the run stops as `needs_human` and bishop comments the reason. Both settings are lists of GitHub logins in `[factory]`. An empty list means the project owner only.
 
 The same lists protect two labels and one comment. bishop acts on the labels `bishop:retry` and `bishop:approve` only when the person who added the label is in `trusted_labelers`. If that person is not trusted, bishop removes the label and comments why. bishop reads a `/bishop revise` comment only from a person in `trusted_authors` or `trusted_labelers`.
+
+Triage skips an issue when an open pull request already closes it (`Fixes #N`, `Closes #N` or `Resolves #N` in the body). bishop counts such a pull request only when its author is in `trusted_authors`, its branch is in the same repository (not a fork), it is not a draft, and GitHub does not report a merge conflict.
 
 ## Labels
 

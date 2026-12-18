@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from bishop import context as context_mod
-from bishop import prbody, review, speclint
+from bishop import prbody, prompts, review, speclint
 
 NO_E2E_HINT = "No e2e suite is configured. Write the features anyway; they document the acceptance."
 
@@ -17,7 +17,11 @@ def all_entries(st) -> list[dict]:
 
 def prompt_values(f, ctx, **extra: str) -> dict[str, str]:
     st, project, spec = ctx.st, ctx.project, ctx.st.plan
-    gates = f.cfg.gates_for(project, st.repo, ctx.wt if ctx.wt.exists() else None)
+    if ctx.wt.exists():
+        from bishop.stages import gates as gate_stage
+        gates = gate_stage.project_gates(f, ctx)
+    else:
+        gates = f.cfg.gates_for(project, st.repo, None)
     shown = [
         f"{g.name}: {cmd}" for g in gates
         if g.kind != "format" and not g.name.startswith("e2e") for cmd in g.run
@@ -30,8 +34,8 @@ def prompt_values(f, ctx, **extra: str) -> dict[str, str]:
         "owner": st.owner,
         "repo": st.repo,
         "number": str(st.number),
-        "issue_title": ctx.issue.title if ctx.issue else "",
-        "issue_body": ctx.issue.body if ctx.issue else "",
+        "issue_title": prompts.untrusted("issue-title", ctx.issue.title) if ctx.issue else "",
+        "issue_body": prompts.untrusted("issue-body", ctx.issue.body) if ctx.issue else "",
         "branch": st.branch,
         "base": ctx.base,
         "run_dir": str(ctx.rd),

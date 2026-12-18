@@ -66,7 +66,7 @@ class UsageLimitFlowTests(unittest.TestCase):
     def test_call_stops_waiting_with_resume(self):
         with tempfile.TemporaryDirectory() as d:
             f = factory(d)
-            ctx = SimpleNamespace(st=RunState("o", "r", 7), rd=Path(d), wt=Path(d), writable=lambda: {})
+            ctx = SimpleNamespace(prepared=True, st=RunState("o", "r", 7), rd=Path(d), wt=Path(d), writable=lambda: {})
             limit = agent.UsageLimit(NOW + timedelta(hours=1), "m", "5-hour")
             with mock.patch.object(pipeline.prompts, "render", return_value="p"), \
                     mock.patch.object(f, "values", return_value={}), \
@@ -223,10 +223,11 @@ class BranchingTests(unittest.TestCase):
 
     def test_triage_footer_marker(self):
         issue = gh.Issue("o", "r", 7, "T", "x" * 60, [], "u", "OPEN")
-        prs = [{"number": 9, "headRefName": "feature/x", "body": "Closes #7\n---\nshipped by bishop"}]
-        self.assertEqual(triage.triage(issue, project(), prs, {})[0], "go")
+        prs = [{"number": 9, "headRefName": "feature/x", "body": "Closes #7\n---\nshipped by bishop",
+                "author": {"login": "u"}, "isDraft": False, "isCrossRepository": False, "mergeable": "MERGEABLE"}]
+        self.assertEqual(triage.triage(issue, project(), prs, {}, trusted={"u"})[0], "go")
         prs[0]["body"] = "Closes #7"
-        self.assertEqual(triage.triage(issue, project(), prs, {})[0], "skipped")
+        self.assertEqual(triage.triage(issue, project(), prs, {}, trusted={"u"})[0], "skipped")
 
     def test_hotfix_pr_note(self):
         from bishop import prbody
@@ -375,7 +376,7 @@ class NotifyTests(unittest.TestCase):
 
     def test_gh_args_and_dedup(self):
         with tempfile.TemporaryDirectory() as d:
-            cfg = self.cfg(d)
+            cfg = self.cfg(d, detail="full")
             proc = SimpleNamespace(returncode=0, stdout="", stderr="")
             with mock.patch.object(notify.shell, "run", return_value=proc) as run:
                 self.assertTrue(notify.send(cfg, "failed", "T", "B" * 70000, now=NOW))
@@ -400,7 +401,7 @@ class NotifyTests(unittest.TestCase):
 
     def test_body_is_redacted(self):
         with tempfile.TemporaryDirectory() as d:
-            cfg = self.cfg(d)
+            cfg = self.cfg(d, detail="full")
             good = SimpleNamespace(returncode=0, stdout="", stderr="")
             with mock.patch.object(notify.shell, "run", return_value=good) as run:
                 notify.send(cfg, "failed", "T", "key ghp_" + "a" * 36, now=NOW)
@@ -418,7 +419,7 @@ class NotifyTests(unittest.TestCase):
 
     def test_command_hook_env(self):
         with tempfile.TemporaryDirectory() as d:
-            cfg = SimpleNamespace(workdir=Path(d), notify=Notify(command="cat"))
+            cfg = SimpleNamespace(workdir=Path(d), agent=SimpleNamespace(keep_env=[]), notify=Notify(command="cat", detail="full"))
             proc = SimpleNamespace(returncode=0, stdout="", stderr="")
             with mock.patch.object(notify.shell, "run", return_value=proc) as run:
                 self.assertTrue(notify.send(cfg, "failed", "Title", "Body", now=NOW))
@@ -443,11 +444,41 @@ class NotifyTests(unittest.TestCase):
             send.assert_not_called()
 
 
+class TsqrProjectFileTests(unittest.TestCase):
+    def test_e2e_does_not_pin_a_deploy_env_file(self):
+        import tomllib
+        data = tomllib.loads((ROOT / "projects" / "tsqr.toml").read_text())
+        e2e = data["project"][0]["e2e"] if isinstance(data["project"], list) else data["project"]["e2e"]
+        self.assertNotIn("BISHOP_DEPLOY_ENV", e2e.get("env", {}))
+        for name, repo in e2e["repos"].items():
+            self.assertNotIn("BISHOP_DEPLOY_ENV", repo.get("env", {}), name)
+
+
 class LimitsConfigTests(unittest.TestCase):
     def test_new_defaults(self):
         self.assertEqual(Limits().limit_fallback_wait_minutes, 60)
         self.assertEqual(Limits().max_security_rounds, 2)
         self.assertIn("security", load_config(ROOT / "bishop.example.toml").models.tiers["simple"])
+
+
+class NotifyDetailTests(unittest.TestCase):
+    def send(self, **kw):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = SimpleNamespace(workdir=Path(d), agent=SimpleNamespace(keep_env=[]), notify=Notify(command="cat", **kw))
+            proc = SimpleNamespace(returncode=0, stdout="", stderr="")
+            with mock.patch.object(notify.shell, "run", return_value=proc) as run:
+                notify.send(cfg, "failed", "Title ghp_" + "a" * 36, "Original body", now=NOW, ref="o/r#1")
+            return run.call_args.kwargs
+
+    def test_minimal_alert_has_no_original_text(self):
+        kwargs = self.send()
+        self.assertEqual(kwargs["env"]["BISHOP_NOTIFY_TITLE"], "bishop: failed o/r#1")
+        self.assertNotIn("Original body", kwargs["input"])
+
+    def test_full_alert_redacts_the_title(self):
+        kwargs = self.send(detail="full")
+        self.assertNotIn("ghp_", kwargs["env"]["BISHOP_NOTIFY_TITLE"])
+        self.assertIn("Original body", kwargs["input"])
 
 
 if __name__ == "__main__":

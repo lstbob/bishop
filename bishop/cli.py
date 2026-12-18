@@ -11,6 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import bishop.env as envmod
 from bishop import detect, gh, gitops, improve, initcmd, ledger, pipeline, proposals, speclint, state, stages, tokencheck, usage
 from bishop.config import Config, load_config
 from bishop.shell import CommandError, run
@@ -36,6 +37,10 @@ def _table(rows: list[list[str]]) -> str:
 
 
 def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
+    wide = tokencheck.too_wide()
+    if wide:
+        print("bishop: GITHUB_PACKAGES_TOKEN has more scopes than read:packages: " + ", ".join(wide), file=sys.stderr)
+        return 2
     refs = _parse_refs(cfg, args.refs)
     factory = pipeline.Factory(cfg)
     if len(refs) == 1:
@@ -87,6 +92,10 @@ def _wait_for_limits(factory, refs, results, args, sleep=time.sleep) -> list:
 
 
 def cmd_watch(cfg: Config, args: argparse.Namespace) -> int:
+    wide = tokencheck.too_wide()
+    if wide:
+        print("bishop: GITHUB_PACKAGES_TOKEN has more scopes than read:packages: " + ", ".join(wide), file=sys.stderr)
+        return 2
     ok = pipeline.Factory(cfg).watch(
         args.interval, args.once, args.complexity, args.reset_circuit, args.for_minutes,
     )
@@ -524,6 +533,7 @@ COMMANDS = {
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    envmod.harden_git(os.environ)
     try:
         if args.command == "init":
             return cmd_init(args)

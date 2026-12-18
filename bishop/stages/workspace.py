@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 
 from bishop import branching, gitops, shell, state
+from bishop import env as envmod
 from bishop.graph import Stop
 from bishop.stages import sync
 
@@ -42,6 +43,21 @@ def run(f, ctx) -> str:
             shutil.copy2(src, ctx.rd / src.name)
     state.save(st, ctx.rd)
     return "ok"
+
+
+def prepare(f, ctx) -> None:
+    """Run the project prepare commands in each writable worktree, with the gate environment."""
+    if ctx.prepared or not ctx.project.prepare:
+        return
+    ctx.prepared = True
+    env = envmod.gate_env(f.cfg.agent.keep_env, f.cfg.workdir)
+    for repo, wt in ctx.writable().items():
+        if wt is None or not wt.exists():
+            continue
+        for cmd in ctx.project.prepare:
+            code, out = shell.run_shell(cmd, wt, f.cfg.limits.verify_timeout_sec, base=env)
+            if code != 0:
+                f._log(ctx.st, f"prepare failed in {repo}: `{cmd}`: {shell.tail(out, 5)}")
 
 
 def refresh_context(f, ctx) -> None:

@@ -104,7 +104,7 @@ class FeatureLintTest(unittest.TestCase):
     Given only
 """
         text = "\n".join(self.lint([feat(bad, "x/../y.txt")]))
-        for needle in ("path must end", "no @REQ-n tag", "Then before the first When", "no When step",
+        for needle in ("path must be relative", "no @REQ-n tag", "Then before the first When", "no When step",
                        "duplicate scenario name", "exactly one of", "REQ-1 has no scenario"):
             self.assertIn(needle, text)
 

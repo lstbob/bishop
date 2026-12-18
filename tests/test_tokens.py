@@ -198,7 +198,7 @@ class FactorySessionTests(unittest.TestCase):
 
     def calls(self, d, reuse, models):
         f = self.make(d, reuse)
-        ctx = SimpleNamespace(st=RunState("o", "r", 1), rd=Path(d), wt=Path(d))
+        ctx = SimpleNamespace(prepared=True, st=RunState("o", "r", 1), rd=Path(d), wt=Path(d))
         seen = []
 
         def fake(**kw):

@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from bishop import shell
+from bishop import env as envmod
 from bishop.config import Config
 from bishop.redact import redact
 
@@ -80,6 +81,13 @@ def next_step(stage: str, ref: str) -> str:
     return f"Read the issue comment, then run: bishop run {ref} --retry or --fresh"
 
 
+def _fence(text: str) -> str:
+    ticks = "```"
+    while ticks in text:
+        ticks += "`"
+    return f"{ticks}\n{text}\n{ticks}"
+
+
 def render_body(
     *, now: datetime, ref: str, issue_url: str, prs: list[str], why: str, detail: str,
     run_folder: str, cost: float, next: str, links: list[str] | None = None, text: str = "",
@@ -98,9 +106,9 @@ def render_body(
     if links:
         lines.append("**Links:** " + " · ".join(links))
     if text.strip():
-        lines += ["", "<details><summary>Full text</summary>", "", text.strip(), "", "</details>"]
+        lines += ["", "<details><summary>Full text</summary>", "", _fence(text.strip()), "", "</details>"]
     if detail.strip():
-        lines += ["", "**Details:**", "", "```", detail.strip(), "```"]
+        lines += ["", "**Details:**", "", _fence(detail.strip())]
     lines += [
         "",
         f"**Run folder:** `{run_folder}`" if run_folder else "**Run folder:** none",
@@ -110,18 +118,28 @@ def render_body(
     return "\n".join(lines) + "\n"
 
 
-def send(cfg: Config, event: str, title: str, body: str, log=None, now: datetime | None = None) -> bool:
+def send(
+    cfg: Config, event: str, title: str, body: str, log=None, now: datetime | None = None, ref: str = ""
+) -> bool:
     log = log or (lambda msg: None)
     now = now or datetime.now().astimezone()
     note = cfg.notify
+    key_title = title
+    title = redact(title)
     body = redact(body)
+    if note.detail == "minimal":
+        title = f"bishop: {event} {ref}".rstrip()
+        body = (
+            f"**Event:** {event}\n**Run:** {ref or 'factory'}\n\n"
+            "The details are in the run state and the issue comment, not in this alert.\n"
+        )
     try:
         if event not in note.on:
             return False
         if not note.github_repo and not note.command:
             return False
         with _lock:
-            if already_sent(cfg.workdir, event, title, now):
+            if already_sent(cfg.workdir, event, key_title, now):
                 return False
             cfg.workdir.mkdir(parents=True, exist_ok=True)
             sent = False
@@ -135,13 +153,13 @@ def send(cfg: Config, event: str, title: str, body: str, log=None, now: datetime
                 if not sent:
                     log(f"notify failed: {(proc.stderr or proc.stdout or '').strip()[:200]}")
             if note.command:
-                env = {**os.environ, "BISHOP_NOTIFY_TITLE": title, "BISHOP_NOTIFY_BODY": body}
-                proc = shell.run(["bash", "-lc", note.command], input=body, env=env, check=False, timeout=60)
+                env = envmod.gate_env(cfg.agent.keep_env, cfg.workdir, {"BISHOP_NOTIFY_TITLE": title, "BISHOP_NOTIFY_BODY": body})
+                proc = shell.run(["bash", "-c", note.command], input=body, env=env, check=False, timeout=60)
                 sent = sent or proc.returncode == 0
                 if proc.returncode != 0:
                     log(f"notify command failed: {(proc.stderr or '').strip()[:200]}")
             if sent:
-                _record(cfg.workdir, event, title, now)
+                _record(cfg.workdir, event, key_title, now)
             return sent
     except Exception as exc:
         log(f"notify error: {exc}")

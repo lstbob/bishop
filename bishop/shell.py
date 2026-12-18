@@ -76,7 +76,7 @@ def run_shell(
 ) -> tuple[int, str]:
     merged = {**(base if base is not None else os.environ), **(env or {})}
     try:
-        code, out, _ = _spawn(["bash", "-lc", script], cwd, None, timeout, merged, subprocess.STDOUT)
+        code, out, _ = _spawn(["bash", "-c", script], cwd, None, timeout, merged, subprocess.STDOUT)
     except subprocess.TimeoutExpired as exc:
         return 124, (exc.output or "") + "\n[bishop] timed out"
     return code, out

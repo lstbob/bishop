@@ -15,7 +15,8 @@ from bishop.globs import glob_match
 DEPS_MANIFESTS = [
     "*.csproj", "Directory.Packages.props", "packages.lock.json", "package.json",
     "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "pyproject.toml", "requirements*.txt",
-    "go.mod", "Cargo.toml",
+    "go.mod", "Cargo.toml", "Directory.Build.props", "poetry.lock", "Pipfile", "Pipfile.lock",
+    "uv.lock", "go.sum", "Cargo.lock", "pom.xml", "build.gradle", "build.gradle.kts", "gradle.lockfile",
 ]
 
 
@@ -60,7 +61,7 @@ def glob_exists(wt: Path, pattern: str) -> bool:
 def parse_env_lines(out: str) -> dict[str, str]:
     found = {}
     for line in out.splitlines():
-        match = re.match(r"^BISHOP_ENV\s+([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line.strip())
+        match = re.match(r"^BISHOP_ENV\s+((?:BISHOP_|E2E_)[A-Za-z0-9_]*)=(.*)$", line.strip())
         if match:
             found[match.group(1)] = match.group(2)
     return found

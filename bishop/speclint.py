@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import PurePosixPath
 from dataclasses import dataclass, field
 
 _FLAGS = re.IGNORECASE | re.DOTALL
@@ -173,8 +174,10 @@ def lint_features(
     covered: set[str] = set()
     levels: set[str] = set()
     for path, feature in _parsed(features):
-        if not path.endswith(".feature") or ".." in path.split("/") or ".." in path:
-            errors.append(f"{path}: path must end in .feature and must not contain ..")
+        parts = PurePosixPath(path).parts
+        if (not path.endswith(".feature") or path.startswith("/") or "\\" in path
+                or re.match(r"^[A-Za-z]:", path) or ".." in parts):
+            errors.append(f"{path}: path must be relative, end in .feature and have no .. part")
         if feature.title is None:
             errors.append(f"{path}: missing Feature:")
         if not feature.scenarios:

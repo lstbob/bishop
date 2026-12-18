@@ -20,13 +20,48 @@ def _scrub(drop: tuple[str, ...], keep: list[str], workdir: Path | None) -> dict
     return env
 
 
+GIT_SAFE_CONFIG = (("core.hooksPath", os.devnull), ("core.fsmonitor", "false"))
+
+
+def harden_git(environ: dict[str, str]) -> None:
+    count = int(environ.get("GIT_CONFIG_COUNT", "0") or 0)
+    present = {environ.get(f"GIT_CONFIG_KEY_{i}") for i in range(count)}
+    for key, value in GIT_SAFE_CONFIG:
+        if key in present:
+            continue
+        environ[f"GIT_CONFIG_KEY_{count}"] = key
+        environ[f"GIT_CONFIG_VALUE_{count}"] = value
+        count += 1
+    environ["GIT_CONFIG_COUNT"] = str(count)
+
+
+def _isolate_git(env: dict[str, str], keep: list[str]) -> None:
+    values = {
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_ASKPASS": "false",
+        "SSH_ASKPASS": "false",
+        "GIT_SSH_COMMAND": "false",
+    }
+    for name, value in values.items():
+        if name not in keep:
+            env[name] = value
+    if "SSH_AUTH_SOCK" not in keep:
+        env.pop("SSH_AUTH_SOCK", None)
+
+
 def agent_env(keep: list[str], workdir: Path | None, extra: dict[str, str] | None = None) -> dict[str, str]:
-    env = _scrub(GITHUB_SECRETS + RUNNER_SECRETS, keep, workdir)
+    env = _scrub(GITHUB_SECRETS + RUNNER_SECRETS + PACKAGE_SECRETS, keep, workdir)
+    _isolate_git(env, keep)
+    harden_git(env)
     env.update(extra or {})
     return env
 
 
 def gate_env(keep: list[str], workdir: Path | None, extra: dict[str, str] | None = None) -> dict[str, str]:
     env = _scrub(GITHUB_SECRETS + RUNNER_SECRETS + CLAUDE_SECRETS, keep, workdir)
+    _isolate_git(env, keep)
+    harden_git(env)
     env.update(extra or {})
     return env

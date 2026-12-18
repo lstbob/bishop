@@ -1,4 +1,6 @@
 include = ["projects/tsqr.toml"]
+# prepare = ["dotnet restore"]   # in a [[project]] table: commands that run once in each worktree before the agents
+# review_defaults = true
 
 [factory]
 workdir = "~/.bishop"
@@ -44,6 +46,7 @@ usage_idle_probe_minutes = 30
 on = ["failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause", "review_needed"]
 github_repo = "lstbob/bishop"
 assignee = "lstbob"
+detail = "minimal"   # "full" puts the reason, links and log tail in the alert
 
 [agent]
 permission_mode = "auto"

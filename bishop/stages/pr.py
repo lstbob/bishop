@@ -4,6 +4,9 @@ from __future__ import annotations
 import re
 
 from bishop import gh, gitops, globs, guards, prbody, shell, state
+from bishop.graph import Stop
+from bishop.shell import CommandError
+from bishop.stages import gates as gate_stage
 from bishop.values import all_entries
 
 
@@ -21,10 +24,18 @@ def pr_title(issue_title: str, commit_subject: str, number: int) -> str:
 def _open(f, ctx, repo: str, wt, title: str, body: str) -> int:
     st = ctx.st
     branch = ctx.branch_for(repo)
+    gate_stage.check_branch(ctx, repo, wt)
     gitops.push(wt, branch)
-    return gh.find_pr(st.owner, repo, branch) or gh.create_pr(
-        st.owner, repo, branch, ctx.base_for(repo), title=title, body=body, draft=False
-    )
+    existing = gh.find_pr(st.owner, repo, branch)
+    if existing:
+        gh.edit_pr(st.owner, repo, existing, title, body)
+        gh.pr_ready(st.owner, repo, existing)
+        try:
+            gh.edit_labels(st.owner, repo, existing, [], ["bishop:needs-human"])
+        except CommandError:
+            pass
+        return existing
+    return gh.create_pr(st.owner, repo, branch, ctx.base_for(repo), title=title, body=body, draft=False)
 
 
 def run(f, ctx) -> str:
@@ -74,6 +85,8 @@ def run(f, ctx) -> str:
         for comment in st.pending_comments:
             gh.comment(st.owner, target, st.prs[target], comment)
     st.pending_comments = []
+    if not st.prs:
+        raise Stop("needs_human", "no branch has a commit ahead of its base, so bishop opened no PR")
     state.save(st, ctx.rd)
     f._log(st, "opened " + ", ".join(f"{r}#{n}" for r, n in st.prs.items()))
     return "ok"

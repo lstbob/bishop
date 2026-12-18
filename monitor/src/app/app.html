@@ -7,6 +7,24 @@
   <div class="banner" role="alert">{{ e }}</div>
 }
 
+@if (local.data()?.configError; as ce) {
+  <div class="banner" role="alert">{{ ce }}</div>
+}
+
+@if (local.controlError(); as ce) {
+  <div class="banner" role="alert">
+    {{ ce }}
+    <button type="button" (click)="local.dismissControlError()">Dismiss</button>
+  </div>
+}
+
+@if (cloud.controlError(); as ce) {
+  <div class="banner" role="alert">
+    {{ ce }}
+    <button type="button" (click)="cloud.dismissControlError()">Dismiss</button>
+  </div>
+}
+
 @if (local.notice(); as n) {
   <div class="banner info" role="status">{{ n }}</div>
 }
@@ -20,6 +38,8 @@
     <h2>Cloud</h2>
     @if (cloud.data(); as c) {
       <app-cloud-panel [data]="c" />
+    } @else if (cloud.error()) {
+      <p class="muted">The first load failed. <button type="button" (click)="cloud.refresh()">Retry</button></p>
     } @else {
       <p class="muted">Loading...</p>
     }
@@ -40,6 +60,8 @@
       <app-runs-table [runs]="d.runs" [graph]="d.graph" />
       <h3>Processes</h3>
       <app-process-list [processes]="d.processes" />
+    } @else if (local.error()) {
+      <p class="muted">The first load failed. <button type="button" (click)="local.refresh()">Retry</button></p>
     } @else {
       <p class="muted">Loading...</p>
     }
@@ -51,6 +73,8 @@
     @if (github.data(); as g) {
       <app-open-prs [data]="g" />
       <app-github-panel [data]="g" />
+    } @else if (github.error()) {
+      <p class="muted">The first load failed. <button type="button" (click)="github.refresh()">Retry</button></p>
     } @else {
       <p class="muted">Loading...</p>
     }

@@ -1,4 +1,4 @@
-"""Scope check for the GitHub Packages token that agents and gates can read."""
+"""Scope check for the GitHub Packages token that gates and prepare commands can read."""
 from __future__ import annotations
 
 import os
@@ -26,6 +26,13 @@ def fetch_scopes(token: str, timeout: int = 15) -> str | None:
         return exc.headers.get("X-OAuth-Scopes") if exc.headers else None
     except OSError:
         return None
+
+
+def too_wide(env: dict[str, str] | None = None, fetch=fetch_scopes) -> list[str]:
+    token = (env if env is not None else os.environ).get("GITHUB_PACKAGES_TOKEN", "")
+    if not token:
+        return []
+    return extra_scopes(fetch(token)) or []
 
 
 def packages_token_status(env: dict[str, str] | None = None, fetch=fetch_scopes) -> tuple[bool, str]:

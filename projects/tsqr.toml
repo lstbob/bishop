@@ -17,6 +17,7 @@ review_paths = [
   "infra/**", "e2e/seed/**", "**/appsettings*.json",
 ]
 no_checks_repos = ["tsqr-common", "tsqr-domain", "tsqr-sdlc", "tsqr-e2e"]
+prepare = ["if [ -f nuget.config ]; then dotnet restore --verbosity quiet; fi"]
 forbidden_added_patterns = ["TODO", "FIXME"]
 
 [[project.gate]]
@@ -47,7 +48,15 @@ timeout_sec = 2400
 [[project.gate]]
 name = "deps"
 when = "deps"
-run = ["sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); [ -n \"$sln\" ] || { echo \"bishop: no .sln or .slnx file at the repo root or one level down\" >&2; exit 2; }; dotnet list \"$sln\" package --vulnerable --include-transitive 2>&1 | tee /dev/stderr | grep -qE \"\\b(High|Critical)\\b\" && exit 1 || exit 0"]
+run = ["sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); [ -n \"$sln\" ] || { echo \"bishop: no .sln or .slnx file at the repo root or one level down\" >&2; exit 2; }; out=$(dotnet list \"$sln\" package --vulnerable --include-transitive --format json) || { code=$?; echo \"bishop: dotnet list package failed with exit code $code\" >&2; exit \"$code\"; }; printf '%s' \"$out\" | python3 -c \"$BISHOP_AUDIT_PY\""]
+env = { BISHOP_AUDIT_PY = """
+import json,sys
+d=json.load(sys.stdin)
+s=[v.get('severity','') for p in d.get('projects',[]) for f in p.get('frameworks',[]) for k in ('topLevelPackages','transitivePackages') for x in f.get(k,[]) for v in x.get('vulnerabilities',[])]
+bad=[x for x in s if x in ('High','Critical')]
+print(f'bishop: {len(s)} vulnerable packages, {len(bad)} High or Critical', file=sys.stderr)
+sys.exit(1 if bad else 0)
+""" }
 exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui", "tsqr-e2e"]
 
 [[project.gate]]

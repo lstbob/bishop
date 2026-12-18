@@ -37,8 +37,7 @@ def changed_files(ctx) -> dict[str, list[str]]:
 
 def run(f, ctx) -> str:
     st, cfg = ctx.st, f.cfg
-    st.review_round += 1
-    n = st.review_round
+    n = st.review_round + 1
     previous = "none"
     if n > 1 and st.reviews:
         previous = rules.render_fix_list(st.reviews[-1].get("findings", [])) or "none"
@@ -49,6 +48,7 @@ def run(f, ctx) -> str:
         log_name=f"review-{n}", read_only=True,
         extra={"round": str(n), "previous_reviews": previous, "review_scope": scope_text(ctx, n, f.values(ctx))},
     )
+    st.review_round = n
     st.reviewed = {repo: gitops.head_sha(wt) for repo, wt in ctx.writable().items()}
     kept, dropped = rules.filter_findings(result.data.get("findings", []), changed_files(ctx))
     data = {**result.data, "findings": kept}
@@ -57,6 +57,8 @@ def run(f, ctx) -> str:
     if dropped:
         comment += f"\nbishop dropped {len(dropped)} findings about files outside the diff\n"
     st.pending_comments.append(comment)
+    if not kept and result.data.get("verdict") == "changes_requested":
+        raise Stop("needs_human", "the review requested changes but left no finding that bishop can fix")
     todo = rules.actionable(kept, cfg.fix_severities)
     if not todo:
         return "ok"

@@ -102,6 +102,7 @@ export interface LocalData {
   pause: PauseState | null;
   thresholds: Thresholds;
   graph: StageGraph;
+  configError?: string | null;
 }
 
 export interface GhIssue {

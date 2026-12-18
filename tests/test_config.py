@@ -92,6 +92,14 @@ class ConfigTest(unittest.TestCase):
             cfg = load_config(write_config(Path(d)))
             self.assertEqual(cfg.project_for("acme", "ui").no_checks_repos, [])
 
+    def test_prepare_commands(self):
+        with tempfile.TemporaryDirectory() as d:
+            project = PROJECT.replace('repos = ["api", "ui"]', 'repos = ["api", "ui"]\nprepare = ["dotnet restore"]')
+            cfg = load_config(write_config(Path(d), project=project))
+            self.assertEqual(cfg.project_for("acme", "ui").prepare, ["dotnet restore"])
+            cfg = load_config(write_config(Path(d)))
+            self.assertEqual(cfg.project_for("acme", "ui").prepare, [])
+
     def test_agent_keep_env(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(load_config(write_config(Path(d))).agent.keep_env, [])
@@ -218,6 +226,14 @@ class ConfigTest(unittest.TestCase):
             (root / "projects" / "p.toml").write_text(PROJECT + '\n[project.e2e]\ninfra_patterns = ["("]\n')
             with self.assertRaisesRegex(ValueError, "e2e.infra_patterns: invalid pattern"):
                 load_config(root / "bishop.toml")
+
+
+class NotifyDetailTest(unittest.TestCase):
+    def test_unknown_detail_is_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            main = MAIN + '\n[notify]\ndetail = "loud"\n'
+            with self.assertRaisesRegex(ValueError, "unknown config value notify.detail"):
+                load_config(write_config(Path(d), main=main))
 
 
 if __name__ == "__main__":

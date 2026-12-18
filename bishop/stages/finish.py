@@ -1,48 +1,29 @@
 """Finish node."""
 from __future__ import annotations
 
-from bishop import gh, gitops, globs, release, siblings, state
+from bishop import gh, mergegate, release, siblings, state
 from bishop.graph import Stop
-
-
-def held_files(ctx, patterns: list[str]) -> list[str]:
-    if not patterns:
-        return []
-    held: set[str] = set()
-    for repo, wt in ctx.writable().items():
-        for _, path in globs.changed_files(wt, ctx.base_for(repo)):
-            if globs.any_match(path, patterns):
-                held.add(f"{repo}/{path}")
-    return sorted(held)
 
 
 def run(f, ctx) -> str:
     st, cfg, project = ctx.st, f.cfg, ctx.project
     released: dict[str, str] = {}
-    held = held_files(ctx, project.review_paths) if cfg.auto_merge else []
+    held = mergegate.merge_held(ctx) if cfg.auto_merge else []
     merge = cfg.auto_merge and not held
     if merge:
         try:
             for repo, pr in st.prs.items():
-                gh.pr_ready(st.owner, repo, pr)
-                gh.pr_merge(st.owner, repo, pr)
+                if gh.pr_state(st.owner, repo, pr) != "MERGED":
+                    gh.pr_ready(st.owner, repo, pr)
+                    gh.pr_merge(st.owner, repo, pr)
                 gh.edit_labels(st.owner, repo, pr, ["bishop:merged"], [])
         except Exception as exc:
             raise Stop("needs_human", f"merge failed: {exc}")
         if cfg.auto_release and project.branching == "gitflow":
             try:
-                for repo in st.prs:
-                    mirror = gitops.ensure_mirror(cfg.workdir, st.owner, repo)
-                    version = release.release(
-                        st.owner, repo, mirror, project.develop_branch, project.default_branch,
-                        timeout_sec=cfg.limits.ci_timeout_sec,
-                        poll_sec=cfg.limits.ci_poll_sec,
-                        grace_sec=cfg.limits.ci_appear_grace_sec,
-                        allow_no_checks=repo in project.no_checks_repos,
-                    )
-                    if version:
-                        released[repo] = version
-                        f._log(st, f"released {repo} {version}")
+                released = release.release_run(cfg, st, project)
+                for repo, version in released.items():
+                    f._log(st, f"released {repo} {version}")
             except Exception as exc:
                 raise Stop("needs_human", f"release failed: {exc}")
         gh.edit_labels(st.owner, st.repo, st.number, ["bishop:merged"], ["bishop:in-progress"])

@@ -54,7 +54,9 @@ class Env:
             setattr(st, key, value)
         return SimpleNamespace(
             st=st, writable=lambda: {"r": self.wt}, base_for=lambda r: "develop",
-            branch_for=lambda r: "feature/1-x", rd=self.root, project=SimpleNamespace(),
+            branch_for=lambda r: "feature/1-x", rd=self.root, project=SimpleNamespace(
+                max_diff_lines=0, review_defaults=True, review_paths=[], test_support_globs=[],
+            ),
         )
 
 

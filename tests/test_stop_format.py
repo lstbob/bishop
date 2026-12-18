@@ -170,5 +170,46 @@ class CiUrlTests(unittest.TestCase):
         self.assertEqual(st.ci_url, "L2")
 
 
+class PublishWorkTests(unittest.TestCase):
+    def run_stop(self, stop):
+        f = factory()
+        st = RunState("o", "r", 1)
+        ctx = SimpleNamespace(st=st, rd=Path("/rd"), spec_only=False, issue=None)
+        with mock.patch.object(f, "notify_run"), mock.patch.object(f, "_push_wip") as wip, \
+                mock.patch.object(f, "_record_failure"), mock.patch.object(pipeline.gh, "comment"), \
+                mock.patch.object(pipeline.gh, "edit_labels"), mock.patch.object(pipeline.state, "save"):
+            f._handle_stop(ctx, stop)
+        return wip
+
+    def test_stop_without_publish_skips_wip(self):
+        self.run_stop(pipeline.Stop("needs_human", "x", publish_work=False)).assert_not_called()
+
+    def test_default_stop_pushes_wip(self):
+        self.run_stop(pipeline.Stop("needs_human", "x")).assert_called_once()
+
+
+class PushWipSecretTests(unittest.TestCase):
+    def test_secret_in_work_is_not_committed_or_pushed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Env(tmp)
+            env.feature_commit()
+            ctx = env.ctx()
+            ctx.st.prs = {}
+            ctx.st.node = "converge"
+            ctx.issue = SimpleNamespace(title="Do it")
+            (env.wt / "k.txt").write_text("key AKIAABCDEFGHIJKLMNOP\n")
+            f = factory()
+            with mock.patch.object(gh, "create_pr") as create, mock.patch.object(gitops, "push") as push, \
+                    mock.patch.object(gitops, "commit_all") as commit:
+                f._push_wip(ctx)
+            create.assert_not_called()
+            push.assert_not_called()
+            commit.assert_not_called()
+            staged = subprocess.run(
+                ["git", "-C", str(env.wt), "diff", "--cached", "--name-only"], capture_output=True, text=True
+            ).stdout
+            self.assertEqual(staged.strip(), "")
+
+
 if __name__ == "__main__":
     unittest.main()
