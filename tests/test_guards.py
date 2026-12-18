@@ -111,8 +111,28 @@ class SignatureTest(unittest.TestCase):
         self.assertEqual(len(one), len(hashlib.sha1(b"").hexdigest()))
 
     def test_env_lines_and_run_id(self):
-        self.assertEqual(gates.parse_env_lines("x\nBISHOP_ENV BISHOP_PORT=8080\nBISHOP_ENV E2E_A=b=c"), {"BISHOP_PORT": "8080", "E2E_A": "b=c"})
+        self.assertEqual(
+            gates.parse_env_lines("x\nBISHOP_ENV BISHOP_PORT=8080\nBISHOP_ENV E2E_A=b=c", ["BISHOP_", "E2E_"]),
+            ({"BISHOP_PORT": "8080", "E2E_A": "b=c"}, []),
+        )
         self.assertEqual(gates.run_id("Tsqr_UI", 3), "tsqr-ui-3")
+
+    def test_env_lines_keep_only_allowed_prefixes(self):
+        out = (
+            "BISHOP_ENV TSQR_BASE_URL=http://127.0.0.1:5000\n"
+            "BISHOP_ENV PATH=/tmp/evil\n"
+            "BISHOP_ENV LD_PRELOAD=/tmp/x.so\n"
+            "BISHOP_ENV PATH=/tmp/again\n"
+            "TSQR_ADMIN_EMAIL=a@b.c\n"
+        )
+        self.assertEqual(
+            gates.parse_env_lines(out, ["BISHOP_", "E2E_", "TSQR_"]),
+            ({"TSQR_BASE_URL": "http://127.0.0.1:5000"}, ["PATH", "LD_PRELOAD"]),
+        )
+        self.assertEqual(
+            gates.parse_env_lines(out, ["BISHOP_", "E2E_"]),
+            ({}, ["TSQR_BASE_URL", "PATH", "LD_PRELOAD"]),
+        )
 
     def test_gate_applies(self):
         api = Gate("e2e-api", ["x"], when="api")

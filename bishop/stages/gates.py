@@ -144,7 +144,11 @@ def _start_stack(f, ctx, gate) -> tuple[dict[str, str], dict | None]:
             code, out = shell.run_shell(
                 cmd, _gate_wt(ctx, gate), e2e.timeout_sec, env=_env(ctx, gate, extra), base=f.gate_base_env(),
             )
-            extra.update(gates.parse_env_lines(out))
+            found, ignored = gates.parse_env_lines(out, e2e.env_prefixes)
+            extra.update(found)
+            if ignored:
+                f._log(ctx.st, f"gate e2e-up: ignored BISHOP_ENV names {', '.join(ignored)}; "
+                               f"allowed prefixes: {', '.join(e2e.env_prefixes)}")
             if code == 0 or retried >= f.cfg.limits.e2e_up_retries:
                 break
             retried += 1
