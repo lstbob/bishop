@@ -59,6 +59,19 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(data["node"], "spec")
         self.assertEqual(data["number"], 1)
 
+    def test_render_links_the_prs(self):
+        st = RunState("o", "r", 1, stage="done", node="finish")
+        st.prs = {"r": 5, "e2e": 6}
+        body = publish.render(st, NOW)
+        self.assertIn(
+            "**PR:** [r#5](https://github.com/o/r/pull/5) · [e2e#6](https://github.com/o/e2e/pull/6)", body
+        )
+        self.assertEqual(parse(body)["prs"], {"r": 5, "e2e": 6})
+
+    def test_render_without_pr_says_none_yet(self):
+        st = RunState("o", "r", 1, stage="needs_human", node="converge")
+        self.assertIn("**PR:** none yet", publish.render(st, NOW))
+
     def test_arrow_in_note_does_not_close_comment(self):
         st = RunState("o", "r", 1)
         st.history.append({"at": "2026-12-01T10:00:00+00:00", "node": "a", "label": "ok", "note": "a --> b"})

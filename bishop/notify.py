@@ -81,6 +81,17 @@ def next_step(stage: str, ref: str) -> str:
     return f"Read the issue comment, then run: bishop run {ref} --retry or --fresh"
 
 
+def pr_links(owner: str, prs: dict[str, int]) -> list[str]:
+    return [f"[{repo}#{pr}](https://github.com/{owner}/{repo}/pull/{pr})" for repo, pr in prs.items()]
+
+
+def pr_line(owner: str, prs: dict[str, int], why_none: str = "") -> str:
+    links = pr_links(owner, prs)
+    if links:
+        return "**PR:** " + " · ".join(links)
+    return f"**PR:** none yet ({why_none})" if why_none else "**PR:** none yet"
+
+
 def _fence(text: str) -> str:
     ticks = "```"
     while ticks in text:

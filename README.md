@@ -269,7 +269,7 @@ bishop reads the release version from the project files that the project table l
 
 bishop sends `done` when a run finishes, only if `on` lists `done`. The cloud config lists `done`, so each successful cloud run sends an email. The workflow closes a `done` alert issue at once, so it does not stay open.
 
-A stop reason is one short line. The full text of the agent goes into a folded `Full text` block in the issue comment and in the alert. The comment links the PRs and the last CI run. If a run stops before it has a PR, bishop commits the work so far, pushes the branch, and opens a draft PR with the label `bishop:needs-human`. bishop does not push after a secret or size stop, and it scans the work for secrets before the WIP push. Before each push, bishop scans the full branch diff against the base branch for secrets and size.
+A stop reason is one short line. The full text of the agent goes into a folded `Full text` block in the issue comment and in the alert. Each comment about the state of a run has a **PR** line that links each PR of the run. These comments are the status comment, the stop and failure comments, the comment that lists the shipped PRs, and the follow-up comments. If the run has no PR yet, the line says "none yet" and gives the reason when bishop knows it. The stop and failure comments also link the last CI run. If a run stops before it has a PR, bishop commits the work so far, pushes the branch, and opens a draft PR with the label `bishop:needs-human`. bishop does not push after a secret or size stop, and it scans the work for secrets before the WIP push. Before each push, bishop scans the full branch diff against the base branch for secrets and size.
 
 The `[project.graph]` table changes the graph. The example skips the spec gate and adds a license check after converge.
 
@@ -352,7 +352,7 @@ The target repositories get no bishop files.
 
 To start the chain by hand, start the workflow `bishop-cloud` from the Actions tab or from the GitHub phone app.
 
-With the factory setting `publish_state = true` (set in `cloud/config.toml`), bishop writes one status comment on the issue and edits it after each step. The comment holds the run state, so bishop-monitor can show the steps of a cloud run.
+With the factory setting `publish_state = true` (set in `cloud/config.toml`), bishop writes one status comment on the issue and edits it after each step. The comment links the PRs of the run and holds the run state, so bishop-monitor can show the steps of a cloud run.
 
 Add these secrets to the `lstbob/bishop` repository:
 
