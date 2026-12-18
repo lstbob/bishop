@@ -223,10 +223,11 @@ class BranchingTests(unittest.TestCase):
 
     def test_triage_footer_marker(self):
         issue = gh.Issue("o", "r", 7, "T", "x" * 60, [], "u", "OPEN")
-        prs = [{"number": 9, "headRefName": "feature/x", "body": "Closes #7\n---\nshipped by bishop"}]
-        self.assertEqual(triage.triage(issue, project(), prs, {})[0], "go")
+        prs = [{"number": 9, "headRefName": "feature/x", "body": "Closes #7\n---\nshipped by bishop",
+                "author": {"login": "u"}, "isDraft": False, "isCrossRepository": False, "mergeable": "MERGEABLE"}]
+        self.assertEqual(triage.triage(issue, project(), prs, {}, trusted={"u"})[0], "go")
         prs[0]["body"] = "Closes #7"
-        self.assertEqual(triage.triage(issue, project(), prs, {})[0], "skipped")
+        self.assertEqual(triage.triage(issue, project(), prs, {}, trusted={"u"})[0], "skipped")
 
     def test_hotfix_pr_note(self):
         from bishop import prbody

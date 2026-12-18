@@ -233,6 +233,9 @@ class FakeGate:
         self.labels, self.comments = labels, comments
         self.cfg = SimpleNamespace(trusted_authors=[], trusted_labelers=[])
 
+    def trusted_authors(self, owner):
+        return {owner}
+
     def trusted_labelers(self, owner):
         return {owner}
 

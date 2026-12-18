@@ -233,6 +233,9 @@ class Factory:
             )
         st.claimed = True
 
+    def trusted_authors(self, owner: str) -> set[str]:
+        return set(self.cfg.trusted_authors or [owner])
+
     def trusted_labelers(self, owner: str) -> set[str]:
         return set(self.cfg.trusted_labelers or [owner])
 
@@ -258,7 +261,7 @@ class Factory:
     def check_trust(self, ctx: Ctx) -> None:
         st = ctx.st
         owner = ctx.project.owner
-        authors = set(self.cfg.trusted_authors or [owner])
+        authors = self.trusted_authors(owner)
         labelers = self.trusted_labelers(owner)
         trigger = self.cfg.trigger_label
         facts = gh.issue_trust_facts(st.owner, st.repo, st.number, trigger)

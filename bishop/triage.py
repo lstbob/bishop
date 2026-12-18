@@ -30,8 +30,25 @@ def _closes(body: str, number: int) -> bool:
     return bool(re.search(rf"(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\s+#{number}\b", body or ""))
 
 
+def handles_issue(pr: dict, number: int, trusted: set[str]) -> bool:
+    """True when a trusted, open, same-repository PR that is not a draft or in conflict closes the issue."""
+    body = pr.get("body") or ""
+    if any(m in body for m in SHIPPED_MARKERS) or not _closes(body, number):
+        return False
+    if (pr.get("author") or {}).get("login") not in trusted:
+        return False
+    if pr.get("isCrossRepository") or pr.get("isDraft"):
+        return False
+    return pr.get("mergeable") != "CONFLICTING"
+
+
 def triage(
-    issue: Issue, project: Project, open_prs: list[dict], dep_states: dict[str, str]
+    issue: Issue,
+    project: Project,
+    open_prs: list[dict],
+    dep_states: dict[str, str],
+    *,
+    trusted: set[str],
 ) -> tuple[str, str]:
     if issue.state != "OPEN":
         return "skipped", "issue is closed"
@@ -47,9 +64,7 @@ def triage(
         if dep_states.get(ref) == "OPEN":
             return "skipped", f"blocked by {ref}"
     for pr in open_prs:
-        if any(m in (pr.get("body") or "") for m in SHIPPED_MARKERS):
-            continue
-        if _closes(pr.get("body", ""), issue.number):
+        if handles_issue(pr, issue.number, trusted):
             return "skipped", f"PR #{pr['number']} already closes this issue"
     if len(issue.body.strip()) < 40:
         return "needs_human", "the issue has too little detail to specify"
