@@ -33,7 +33,7 @@ def run(f, ctx) -> str:
         st.spec_posted = False
         return "ok"
     comments = f.fetch_comments(ctx)
-    allowed = set(f.cfg.trusted_authors or [ctx.project.owner]) | f.trusted_labelers(ctx.project.owner)
+    allowed = f.trusted_authors(ctx.project.owner) | f.trusted_labelers(ctx.project.owner)
     last_bot = max((i for i, c in enumerate(comments) if c.get("body", "").startswith(MARKER)), default=-1)
     for comment in comments[last_bot + 1:]:
         body = comment.get("body", "").strip()

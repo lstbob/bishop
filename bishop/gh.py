@@ -346,7 +346,7 @@ def search_open_issue(owner: str, repo: str, title: str) -> int | None:
 def open_prs(owner: str, repo: str) -> list[dict]:
     out = _gh([
         "pr", "list", "-R", f"{owner}/{repo}", "--state", "open",
-        "--json", "number,title,body,headRefName", "--limit", "100",
+        "--json", "number,title,body,headRefName,author,isDraft,isCrossRepository,mergeable", "--limit", "100",
     ])
     return json.loads(out)
 

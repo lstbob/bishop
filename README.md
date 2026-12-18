@@ -395,6 +395,8 @@ If a condition is false, the run stops as `needs_human` and bishop comments the 
 
 The same lists protect two labels and one comment. bishop acts on the labels `bishop:retry` and `bishop:approve` only when the person who added the label is in `trusted_labelers`. If that person is not trusted, bishop removes the label and comments why. bishop reads a `/bishop revise` comment only from a person in `trusted_authors` or `trusted_labelers`.
 
+Triage skips an issue when an open pull request already closes it (`Fixes #N`, `Closes #N` or `Resolves #N` in the body). bishop counts such a pull request only when its author is in `trusted_authors`, its branch is in the same repository (not a fork), it is not a draft, and GitHub does not report a merge conflict.
+
 ## Labels
 
 | Label | Meaning |
