@@ -160,6 +160,7 @@ class FinishTests(unittest.TestCase):
         gh.pr_merge.assert_called_once_with("o", "r", 5)
         gh.close_issue.assert_called_once()
         self.assertIn("released them", gh.close_issue.call_args.args[3])
+        self.assertIn("- [r#5](https://github.com/o/r/pull/5)", gh.close_issue.call_args.args[3])
         gh.comment.assert_not_called()
         self.assertEqual(st.stage, "done")
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from bishop import gh
+from bishop import gh, notify
 from bishop.state import RunState
 
 MARKER = "<!-- bishop:state "
@@ -39,7 +39,7 @@ def render(st: RunState, now: datetime) -> str:
     payload = json.dumps(snapshot(st), separators=(",", ":")).replace("-->", "--\\u003e")
     return (
         f"**bishop status:** step `{st.node or 'start'}`, stage `{st.stage}` "
-        f"(updated {now:%Y-%m-%d %H:%M} UTC)\n\n{MARKER}{payload} -->"
+        f"(updated {now:%Y-%m-%d %H:%M} UTC)\n\n{notify.pr_line(st.owner, st.prs)}\n\n{MARKER}{payload} -->"
     )
 
 

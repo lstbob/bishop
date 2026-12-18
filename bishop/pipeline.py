@@ -21,6 +21,8 @@ RESUMED_BY_USER = state.RESUMED_BY_USER
 APPROVE_LABEL = "bishop:approve"
 LOCAL_LABEL = "bishop:local"
 RETRY_LABEL = "bishop:retry"
+NO_PUSH_AFTER_STOP = "bishop does not push the work after this kind of stop"
+NO_PUSH_AFTER_FAILURE = "bishop does not push the work after a failure"
 
 __all__ = ["Stop", "Ctx", "Factory", "LABELS"]
 
@@ -34,6 +36,7 @@ def _add_notified(data: dict, ref: str) -> None:
 def stopped_comment(st: RunState) -> str:
     return (
         "**bishop stopped:** a person stopped this run.\n\n"
+        f"{notify.pr_line(st.owner, st.prs)}\n\n"
         f"To continue from the last step, run `bishop run --retry {st.owner}/{st.repo}#{st.number}`."
     )
 
@@ -290,17 +293,25 @@ class Factory:
 
     def _links(self, ctx: Ctx) -> list[str]:
         st = ctx.st
-        links = [f"[{repo}#{pr}](https://github.com/{st.owner}/{repo}/pull/{pr})" for repo, pr in st.prs.items()]
+        links = notify.pr_links(st.owner, st.prs)
         if st.ci_url:
             links.append(f"[last CI run]({st.ci_url})")
         return links
 
-    def _push_wip(self, ctx: Ctx) -> None:
+    def _link_lines(self, ctx: Ctx, why_none: str = "") -> list[str]:
         st = ctx.st
+        lines = [notify.pr_line(st.owner, st.prs, why_none), ""]
+        if st.ci_url:
+            lines += [f"**CI:** [last CI run]({st.ci_url})", ""]
+        return lines
+
+    def _push_wip(self, ctx: Ctx) -> str:
+        st = ctx.st
+        held_back: list[str] = []
         try:
             short = st.history[-1].get("note", "") if st.history else ""
             if st.prs:
-                return
+                return ""
             for repo, wt in ctx.writable().items():
                 if not wt.exists():
                     continue
@@ -311,7 +322,8 @@ class Factory:
                     hits = guards.secret_hits(staged) + guards.size_hits(staged, ctx.project.max_diff_lines) + guards.gitleaks_hits(wt)
                     if hits:
                         shell.run(["git", "-C", str(wt), "reset", "-q"])
-                        self._log(st, f"WIP push skipped in {repo}: {'; '.join(hits[:3])}")
+                        held_back.append(f"{repo}: {'; '.join(hits[:3])}")
+                        self._log(st, f"WIP push skipped in {held_back[-1]}")
                         continue
                     gitops.commit_all(wt, f"WIP: stopped at {st.node or 'unknown'}", short, self.cfg.commit_trailer)
                 ahead = shell.run(["git", "-C", str(wt), "rev-list", "--count", f"origin/{base}..HEAD"]).stdout
@@ -319,11 +331,13 @@ class Factory:
                     continue
                 hits = guards.branch_hits(wt, base, ctx.project)
                 if hits:
-                    self._log(st, f"WIP push skipped in {repo}: {'; '.join(hits[:3])}")
+                    held_back.append(f"{repo}: {'; '.join(hits[:3])}")
+                    self._log(st, f"WIP push skipped in {held_back[-1]}")
                     continue
                 held = mergegate.push_held(ctx.project, wt, base)
                 if held and st.push_approved.get(repo) != mergegate.digest(mergegate.held_diff(wt, base, held)):
-                    self._log(st, f"WIP push skipped in {repo}: files in review_paths: {', '.join(held[:5])}")
+                    held_back.append(f"{repo}: files in review_paths: {', '.join(held[:5])}")
+                    self._log(st, f"WIP push skipped in {held_back[-1]}")
                     continue
                 branch = ctx.branch_for(repo)
                 gitops.push(wt, branch)
@@ -337,6 +351,12 @@ class Factory:
                 gh.edit_labels(st.owner, repo, pr, ["bishop:needs-human"], [])
         except Exception as exc:
             self._log(st, f"WIP push failed: {exc}")
+            return "" if st.prs else f"the push failed: {notify.short_reason(str(exc))}"
+        if st.prs:
+            return ""
+        if held_back:
+            return "a check stopped the push: " + "; ".join(held_back)
+        return "the branch has no work to push"
 
     def notify_factory(self, event: str, title: str, why: str, next_step: str, detail: str = "") -> None:
         body = notify.render_body(
@@ -366,8 +386,9 @@ class Factory:
         if stop.reason.startswith(PAUSED_PREFIX):
             self._finish_pause(ctx, stop.reason[len(PAUSED_PREFIX):])
             return
-        if stop.stage == "needs_human" and not ctx.spec_only and stop.publish_work:
-            self._push_wip(ctx)
+        wip_note = ""
+        if stop.stage == "needs_human" and not ctx.spec_only:
+            wip_note = self._push_wip(ctx) if stop.publish_work else NO_PUSH_AFTER_STOP
         if not ctx.spec_only:
             if stop.stage == "waiting" and st.resume_after:
                 self.notify_run(ctx, "waiting_limit", "waiting", short)
@@ -385,12 +406,12 @@ class Factory:
                     add.append(self.cfg.trigger_label)
                 gh.edit_labels(st.owner, st.repo, st.number, add, ["bishop:in-progress"])
                 if stop.stage == "needs_human":
-                    gh.comment(st.owner, st.repo, st.number, self._stop_comment(ctx, short))
+                    gh.comment(st.owner, st.repo, st.number, self._stop_comment(ctx, short, wip_note))
             except Exception as exc:
                 self._log(st, f"label or comment failed: {exc}")
         state.save(st, rd)
 
-    def _stop_comment(self, ctx: Ctx, short: str) -> str:
+    def _stop_comment(self, ctx: Ctx, short: str, wip_note: str = "") -> str:
         st = ctx.st
         ref = f"{st.owner}/{st.repo}#{st.number}"
         lines = [
@@ -398,9 +419,7 @@ class Factory:
             f"**Reason:** {short}", "",
             f"**Where:** node `{st.node or '-'}` · stage `{st.stage}` · cost ${st.cost_usd:.2f}", "",
         ]
-        links = self._links(ctx)
-        if links:
-            lines += ["**Links:** " + " · ".join(links), ""]
+        lines += self._link_lines(ctx, wip_note)
         if st.stop_text:
             lines += ["<details><summary>Full text</summary>", "", st.stop_text, "", "</details>", ""]
         if st.detail:
@@ -463,9 +482,7 @@ class Factory:
                 f"**Reason:** {type(exc).__name__} at node `{where}`", "",
                 f"**Where:** node `{st.node or '-'}` · stage `{st.stage}` · cost ${st.cost_usd:.2f}", "",
             ]
-            links = self._links(ctx)
-            if links:
-                lines += ["**Links:** " + " · ".join(links), ""]
+            lines += self._link_lines(ctx, NO_PUSH_AFTER_FAILURE)
             lines += [
                 "<details><summary>Error</summary>", "", "```text", shell.tail(str(exc), 30), "```", "", "</details>", "",
                 f"**Next step:** {notify.next_step('failed', ref)}", "", f"Run folder: `{rd}`",
