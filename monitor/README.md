@@ -19,6 +19,7 @@ Expand a run (▸) to see its stage graph. Green nodes passed, blue runs now, ye
 
 - The server binds only to 127.0.0.1.
 - The server rejects requests with a different Host header.
+- The server serves only processes of the user that runs it. It reads the owner of the client's connection from `/proc/net/tcp` (Linux) and rejects other users with status 403. If the server cannot read that table, it rejects every request. Set `BISHOP_MONITOR_ALLOW_ANY_LOCAL_USER=1` to turn this check off.
 - The app is read-only, except for the controls in the Controls section.
 
 ## Controls
@@ -35,6 +36,7 @@ Safety rules:
 
 - The server binds only to 127.0.0.1.
 - Each POST request needs the header `X-Bishop-Monitor: 1`.
+- Each POST request needs the header `Content-Type: application/json`.
 - If a POST request has an Origin header, the origin must be the address of this server.
 - A run reference must match `OWNER/REPO#N`. The server rejects all other values.
 - Set `BISHOP_MONITOR_READONLY=1` to start a read-only server. It rejects every POST request with status 403.
