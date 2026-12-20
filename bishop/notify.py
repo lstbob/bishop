@@ -71,11 +71,17 @@ def stop_title(ref: str, stage: str, reason: str) -> str:
     return f"bishop: {ref} {stage} — {short}"
 
 
-def next_step(stage: str, ref: str) -> str:
+def next_step(stage: str, ref: str, cloud: bool = False) -> str:
     if stage == "review_needed":
         return "Review and merge the PR. bishop then releases it and closes the issue."
     if stage == "done":
         return "Nothing to do."
+    if cloud:
+        retry = "add the label `bishop:retry` to continue from the last step"
+        fresh = f"start the cloud workflow with the input `clean` set to `{ref}` for a new run"
+        if stage == "failed":
+            return f"Fix the cause, then {retry}."
+        return f"Read this comment, then {retry}, or {fresh}."
     if stage == "failed":
         return f"Fix the cause, then run: bishop run {ref} --retry"
     return f"Read the issue comment, then run: bishop run {ref} --retry or --fresh"
