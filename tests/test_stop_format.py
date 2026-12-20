@@ -141,6 +141,38 @@ class HandleStopTests(unittest.TestCase):
         self.assertIn(f"**PR:** none yet ({pipeline.NO_PUSH_AFTER_STOP})", body)
 
 
+    def test_stop_comment_keeps_error_lines_before_the_output_tail(self):
+        f = factory()
+        st = RunState("o", "r", 1)
+        st.detail = "Failed Some.Test\n" + "\n".join(f"passed {i}" for i in range(150))
+        text = f._stop_comment(SimpleNamespace(st=st, rd=Path("/rd")), "x")
+        self.assertIn("Failed Some.Test", text)
+        self.assertIn("passed 149", text)
+
+    def test_clip_detail_cuts_the_middle(self):
+        text = "\n".join(f"line {i}" for i in range(500))
+        clipped = pipeline.clip_detail(text, max_lines=10)
+        self.assertEqual(clipped.splitlines(), [f"line {i}" for i in range(5)] + ["[...]"] + [f"line {i}" for i in range(495, 500)])
+        self.assertLessEqual(len(pipeline.clip_detail("x" * 100, max_chars=20)), 27)
+
+    def test_review_stop_lists_the_findings(self):
+        f = factory()
+        st = RunState("o", "r", 1)
+        st.node = "review"
+        st.reviews = [{"findings": [{"severity": "major", "file": "a.cs", "line": 3, "title": "T", "detail": "D", "fix": "F"}]}]
+        text = f._stop_comment(SimpleNamespace(st=st, rd=Path("/rd")), "x")
+        self.assertIn("Findings of the last review", text)
+        self.assertIn("1. [major] a.cs:3 — T: D. Suggested fix: F", text)
+
+    def test_cloud_next_step_names_the_retry_label(self):
+        f = factory()
+        f.cfg.executor = "cloud"
+        text = f._stop_comment(SimpleNamespace(st=RunState("o", "r", 1), rd=Path("/rd")), "x")
+        self.assertIn("add the label `bishop:retry`", text)
+        self.assertIn("input `clean` set to `o/r#1`", text)
+        self.assertNotIn("bishop run", text)
+
+
 class HandleFailureTests(unittest.TestCase):
     def failure_body(self, prs=None):
         f = factory()

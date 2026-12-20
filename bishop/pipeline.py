@@ -11,6 +11,7 @@ from typing import Callable
 
 from bishop import agent, followup, gh, gitops, graph, guards, improve, ledger, mergegate, notify, prompts, publish, shell, state, usage, values
 from bishop import env as envmod
+from bishop import review as review_rules
 from bishop.config import Config, E2ECfg, Project, e2e_for
 from bishop.graph import Stop
 from bishop.state import PAUSED_PREFIX, STOPPED_BY_USER, RunState
@@ -23,6 +24,8 @@ LOCAL_LABEL = "bishop:local"
 RETRY_LABEL = "bishop:retry"
 NO_PUSH_AFTER_STOP = "bishop does not push the work after this kind of stop"
 NO_PUSH_AFTER_FAILURE = "bishop does not push the work after a failure"
+DETAIL_LINES = 200
+DETAIL_CHARS = 30000
 
 __all__ = ["Stop", "Ctx", "Factory", "LABELS"]
 
@@ -31,6 +34,16 @@ def _add_notified(data: dict, ref: str) -> None:
     refs = data.setdefault("notified_refs", [])
     if ref not in refs:
         refs.append(ref)
+
+
+def clip_detail(text: str, max_lines: int = DETAIL_LINES, max_chars: int = DETAIL_CHARS) -> str:
+    lines = text.splitlines()
+    if len(lines) > max_lines:
+        lines = lines[: max_lines // 2] + ["[...]"] + lines[-max_lines // 2:]
+    out = "\n".join(lines)
+    if len(out) > max_chars:
+        out = out[: max_chars // 2] + "\n[...]\n" + out[-max_chars // 2:]
+    return out
 
 
 def stopped_comment(st: RunState) -> str:
@@ -286,7 +299,7 @@ class Factory:
             now=self.now(), ref=ref, issue_url=ctx.issue.url if ctx.issue else "",
             prs=[f"{repo}#{pr}" for repo, pr in st.prs.items()], why=reason,
             detail=detail or st.detail, run_folder=str(ctx.rd), cost=st.cost_usd,
-            next=notify.next_step(title_stage, ref), links=self._links(ctx), text=st.stop_text,
+            next=notify.next_step(title_stage, ref, self._cloud()), links=self._links(ctx), text=st.stop_text,
             where=f"node `{st.node}` · stage `{st.stage}`",
         )
         notify.send(self.cfg, event, notify.stop_title(ref, title_stage, reason), body, self._log_plain, self.now(), ref=ref)
@@ -422,13 +435,20 @@ class Factory:
         lines += self._link_lines(ctx, wip_note)
         if st.stop_text:
             lines += ["<details><summary>Full text</summary>", "", st.stop_text, "", "</details>", ""]
+        if st.node == "review" and st.reviews:
+            findings = review_rules.render_fix_list(st.reviews[-1].get("findings", []))
+            if findings:
+                lines += ["<details><summary>Findings of the last review</summary>", "", findings, "", "</details>", ""]
         if st.detail:
             detail = "\n".join(
-                "'''" if ln.strip() == "```" else ln for ln in shell.tail(st.detail, 60).splitlines()
+                "'''" if ln.strip() == "```" else ln for ln in clip_detail(st.detail).splitlines()
             )
             lines += ["<details><summary>Output of the failed step</summary>", "", "```", detail, "```", "", "</details>", ""]
-        lines += [f"**Next step:** {notify.next_step('needs_human', ref)}", "", f"Run folder: `{ctx.rd}`"]
+        lines += [f"**Next step:** {notify.next_step('needs_human', ref, self._cloud())}", "", f"Run folder: `{ctx.rd}`"]
         return "\n".join(lines)
+
+    def _cloud(self) -> bool:
+        return getattr(self.cfg, "executor", "any") == "cloud"
 
     def _finish_user_stop(self, st: RunState, rd: Path, spec_only: bool = False) -> None:
         if not spec_only:
@@ -485,7 +505,7 @@ class Factory:
             lines += self._link_lines(ctx, NO_PUSH_AFTER_FAILURE)
             lines += [
                 "<details><summary>Error</summary>", "", "```text", shell.tail(str(exc), 30), "```", "", "</details>", "",
-                f"**Next step:** {notify.next_step('failed', ref)}", "", f"Run folder: `{rd}`",
+                f"**Next step:** {notify.next_step('failed', ref, self._cloud())}", "", f"Run folder: `{rd}`",
             ]
             gh.comment(st.owner, st.repo, st.number, "\n".join(lines))
         except Exception as inner:

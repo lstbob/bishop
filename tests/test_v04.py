@@ -373,6 +373,10 @@ class NotifyTests(unittest.TestCase):
         self.assertTrue(title.startswith("bishop: o/r#1 needs_human — "))
         self.assertLessEqual(len(title), 120)
         self.assertEqual(notify.next_step("failed", "o/r#1"), "Fix the cause, then run: bishop run o/r#1 --retry")
+        self.assertEqual(
+            notify.next_step("failed", "o/r#1", cloud=True),
+            "Fix the cause, then add the label `bishop:retry` to continue from the last step.",
+        )
 
     def test_gh_args_and_dedup(self):
         with tempfile.TemporaryDirectory() as d:
