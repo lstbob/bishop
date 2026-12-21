@@ -19,6 +19,7 @@ review_paths = [
 no_checks_repos = ["tsqr-common", "tsqr-domain", "tsqr-sdlc", "tsqr-e2e"]
 prepare = ["if [ -f nuget.config ]; then dotnet restore --verbosity quiet; fi"]
 forbidden_added_patterns = ["TODO", "FIXME"]
+max_diff_lines = 1700
 
 [[project.gate]]
 name = "format"
