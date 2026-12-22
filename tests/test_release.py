@@ -48,6 +48,8 @@ class ReleaseTests(unittest.TestCase):
     def test_full_release(self):
         calls = []
         with mock.patch("bishop.release.shell.run", fake_run("3\n", "v0.1.0\n", 1, calls)), \
+                mock.patch("bishop.release.gh.find_pr", return_value=None), \
+                mock.patch("bishop.release.gh.required_checks", return_value=frozenset()), \
                 mock.patch("bishop.release.gh.create_pr", side_effect=[11, 12]) as create, \
                 mock.patch("bishop.release.wait_for_checks", return_value="pass"), \
                 mock.patch("bishop.release.gh.pr_merge") as merge:
@@ -61,6 +63,20 @@ class ReleaseTests(unittest.TestCase):
             mock.call("o", "r", 12, delete_branch=False),
         ])
         self.assertIn(["git", "-C", "/m", "push", "origin", "v0.1.1"], calls)
+
+    def test_reuses_open_release_pr_and_waits_for_required_checks(self):
+        calls = []
+        with mock.patch("bishop.release.shell.run", fake_run("3\n", "v0.1.0\n", 0, calls)), \
+                mock.patch("bishop.release.gh.find_pr", return_value=9), \
+                mock.patch("bishop.release.gh.required_checks", return_value=frozenset({"compose"})), \
+                mock.patch("bishop.release.gh.create_pr") as create, \
+                mock.patch("bishop.release.wait_for_checks", return_value="pass") as wait, \
+                mock.patch("bishop.release.gh.pr_merge") as merge:
+            release.release("o", "r", Path("/m"), "develop", "main")
+        create.assert_not_called()
+        self.assertEqual(wait.call_args.args[2], 9)
+        self.assertEqual(wait.call_args.args[-1], frozenset({"compose"}))
+        merge.assert_called_once_with("o", "r", 9, delete_branch=True)
 
 
 class FakeClock:
@@ -81,6 +97,16 @@ def wait_with(summaries):
         return release.wait_for_checks("o", "r", 7, 100, 10, 30, clock.sleep, clock.time)
 
 
+def wait_with_checks(rounds, required):
+    clock = FakeClock()
+    with mock.patch("bishop.release.gh.pr_checks", side_effect=rounds):
+        return release.wait_for_checks("o", "r", 7, 100, 10, 30, clock.sleep, clock.time, required)
+
+
+def check(name, bucket):
+    return {"name": name, "bucket": bucket}
+
+
 class WaitForChecksTests(unittest.TestCase):
     def test_pending_then_pass(self):
         self.assertEqual(wait_with(["pending", "pending", "pass"]), "pass")
@@ -94,11 +120,29 @@ class WaitForChecksTests(unittest.TestCase):
     def test_timeout(self):
         self.assertEqual(wait_with(["pending"] * 50), "timeout")
 
+    def test_waits_for_a_required_check_that_is_not_reported(self):
+        early = [check("analyze", "pass")]
+        later = early + [check("compose", "pass")]
+        self.assertEqual(wait_with_checks([early, early, later], frozenset({"compose"})), "pass")
+
+    def test_required_check_that_never_reports_times_out(self):
+        rounds = [[check("analyze", "pass")]] * 50
+        self.assertEqual(wait_with_checks(rounds, frozenset({"compose"})), "timeout")
+
+    def test_no_checks_with_required_checks_is_not_none(self):
+        self.assertEqual(wait_with_checks([[]] * 50, frozenset({"compose"})), "timeout")
+
+    def test_failed_required_check_fails(self):
+        rounds = [[check("analyze", "pass"), check("compose", "fail")]]
+        self.assertEqual(wait_with_checks(rounds, frozenset({"compose"})), "fail")
+
 
 class ReleaseChecksTests(unittest.TestCase):
     def run_release(self, result, **kw):
         calls = []
         with mock.patch("bishop.release.shell.run", fake_run("3\n", "v0.1.0\n", 0, calls)), \
+                mock.patch("bishop.release.gh.find_pr", return_value=None), \
+                mock.patch("bishop.release.gh.required_checks", return_value=frozenset()), \
                 mock.patch("bishop.release.gh.create_pr", return_value=7), \
                 mock.patch("bishop.release.wait_for_checks", return_value=result), \
                 mock.patch("bishop.release.gh.pr_merge") as merge:

@@ -107,11 +107,15 @@ def _bump_branch(mirror: Path, develop: str, branch: str, files: list[VersionFil
 
 def wait_for_checks(
     owner: str, repo: str, pr: int, timeout_sec: int, poll_sec: int, grace_sec: int,
-    sleep=time.sleep, clock=time.time,
+    sleep=time.sleep, clock=time.time, required: frozenset[str] = frozenset(),
 ) -> str:
     start = clock()
     while True:
-        summary = gh.checks_summary(gh.pr_checks(owner, repo, pr))
+        checks = gh.pr_checks(owner, repo, pr)
+        summary = gh.checks_summary(checks)
+        if required and summary in ("pass", "none"):
+            if required - {c.get("name", "") for c in checks}:
+                summary = "pending"
         elapsed = clock() - start
         if summary in ("pass", "fail"):
             return summary
@@ -159,8 +163,10 @@ def release(
         )
         if bump:
             body += f"bishop changed the version in the project files to {version}.\n"
-        pr = gh.create_pr(owner, repo, branch, main, f"Release {version}", body, draft=False)
-        result = wait_for_checks(owner, repo, pr, timeout_sec, poll_sec, grace_sec, sleep, clock)
+        pr = gh.find_pr(owner, repo, branch) or gh.create_pr(
+            owner, repo, branch, main, f"Release {version}", body, draft=False)
+        required = gh.required_checks(owner, repo, main)
+        result = wait_for_checks(owner, repo, pr, timeout_sec, poll_sec, grace_sec, sleep, clock, required)
         if result in ("fail", "timeout"):
             raise ReleaseBlocked(
                 f"the checks of release PR #{pr} did not pass ({result}); the PR stays open"
