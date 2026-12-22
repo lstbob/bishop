@@ -226,6 +226,41 @@ class FollowupTests(unittest.TestCase):
         self.assertEqual((loaded.stage, loaded.node, loaded.awaiting_merge), ("needs_human", "finish", False))
         gh.edit_labels.assert_any_call("o", "r", 7, ["bishop:needs-human"], ["bishop:ready"])
 
+    def test_retry_after_a_release_error_releases_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            project = SimpleNamespace(
+                branching="gitflow", develop_branch="develop", default_branch="main", no_checks_repos=[], version_files=[]
+            )
+            factory = Factory.__new__(Factory)
+            factory.cfg = SimpleNamespace(
+                workdir=Path(d), auto_release=True, limits=Limits(), notify=Notify(), trigger_label="bishop",
+                project_for=lambda owner, repo: project,
+            )
+            factory._log_plain = lambda m: None
+            factory.now = lambda: datetime(2026, 11, 30, 12, 0).astimezone()
+            st = RunState("o", "r", 7, awaiting_merge=True)
+            st.advance("done")
+            st.prs = {"r": 107}
+            rd = state.run_dir(Path(d), "o", "r", 7)
+            state.save(st, rd)
+            with mock.patch.object(followup, "gh") as gh, mock.patch.object(followup.notify, "send"), \
+                    mock.patch.object(followup.siblings, "after_merge"), \
+                    mock.patch("bishop.pipeline.gh") as pipeline_gh, \
+                    mock.patch.object(release, "release", side_effect=[ReleaseBlocked("no checks"), "0.1.39"]) as rel, \
+                    mock.patch.object(release.gitops, "ensure_mirror", return_value=Path("/m")):
+                gh.pr_state.return_value = "MERGED"
+                followup.check_awaiting(factory)
+                ok, _ = factory.resume("o", "r", 7)
+                followup.check_awaiting(factory)
+            loaded = state.load(rd)
+        self.assertTrue(ok)
+        self.assertEqual(rel.call_count, 2)
+        self.assertEqual(loaded.released, {"r": "0.1.39"})
+        self.assertFalse(loaded.awaiting_merge)
+        gh.close_issue.assert_called_once()
+        pipeline_gh.edit_labels.assert_called_once_with(
+            "o", "r", 7, ["bishop:ready"], ["bishop:needs-human", "bishop:failed", "bishop:paused"])
+
 
 class PlanVersionTests(unittest.TestCase):
     def test_cases(self):
