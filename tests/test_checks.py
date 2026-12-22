@@ -2,8 +2,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bishop import prompts, state
+from unittest import mock
+
+from bishop import gh, prompts, state
 from bishop.gh import checks_summary
+from bishop.shell import CommandError
 
 
 def c(bucket):
@@ -18,6 +21,23 @@ class ChecksTest(unittest.TestCase):
         self.assertEqual(checks_summary([c("cancel")]), "fail")
         self.assertEqual(checks_summary([c("pass")]), "pass")
         self.assertEqual(checks_summary([c("skipping")]), "pass")
+
+
+class RequiredChecksTest(unittest.TestCase):
+    def test_reads_contexts_from_the_branch_rules(self):
+        rules = (
+            '[{"type": "deletion"},'
+            ' {"type": "required_status_checks", "parameters": {"required_status_checks":'
+            ' [{"context": "compose"}, {"context": "build"}]}}]'
+        )
+        with mock.patch.object(gh, "_gh", return_value=rules) as call:
+            got = gh.required_checks("o", "r", "main")
+        self.assertEqual(got, frozenset({"compose", "build"}))
+        call.assert_called_once_with(["api", "repos/o/r/rules/branches/main"])
+
+    def test_no_rules_when_the_api_fails(self):
+        with mock.patch.object(gh, "_gh", side_effect=CommandError(["gh"], 1, "", "404")):
+            self.assertEqual(gh.required_checks("o", "r", "main"), frozenset())
 
 
 class PromptTest(unittest.TestCase):

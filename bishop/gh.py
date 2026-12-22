@@ -281,6 +281,22 @@ def rerun_failed(owner: str, repo: str, branch: str) -> int:
     return len(runs)
 
 
+def required_checks(owner: str, repo: str, branch: str) -> frozenset[str]:
+    try:
+        rules = json.loads(_gh(["api", f"repos/{owner}/{repo}/rules/branches/{branch}"]))
+    except (CommandError, json.JSONDecodeError):
+        return frozenset()
+    if not isinstance(rules, list):
+        return frozenset()
+    return frozenset(
+        check["context"]
+        for rule in rules
+        if rule.get("type") == "required_status_checks"
+        for check in rule.get("parameters", {}).get("required_status_checks", [])
+        if check.get("context")
+    )
+
+
 def checks_summary(checks: list[dict]) -> str:
     if not checks:
         return "none"
