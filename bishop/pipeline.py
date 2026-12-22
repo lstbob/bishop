@@ -810,7 +810,9 @@ class Factory:
             return False, f"{ref} is running"
         try:
             checkpoint = state.last_checkpoint(st)
+            release_only = checkpoint == "done"
             st.advance(checkpoint, RESUMED_BY_USER)
+            st.awaiting_merge = release_only
             st.claimed = False
             st.resume_after = ""
             st.gates = []
@@ -822,7 +824,7 @@ class Factory:
             state.save(st, rd)
             who = "a person approved the push of the held files" if approve_push else "a person resumed this run"
             try:
-                gh.edit_labels(owner, repo, number, [self.cfg.trigger_label],
+                gh.edit_labels(owner, repo, number, ["bishop:ready" if release_only else self.cfg.trigger_label],
                                ["bishop:needs-human", "bishop:failed", "bishop:paused"])
                 gh.comment(owner, repo, number,
                            f"**bishop resumed:** {who}. "
