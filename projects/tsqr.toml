@@ -44,6 +44,7 @@ run = ["sln=$(ls *.sln *.slnx */*.sln */*.slnx 2>/dev/null | head -1); [ -n \"$s
 exclude_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy", "tsqr-ui", "tsqr-support-ui", "tsqr-e2e"]
 retries = 1
 only_if_glob = "tests/**/*Integration*.csproj"
+env = { TSQR_DEPLOY_INFRA_DIR = "{run_dir}/tsqr-deploy/infra" }
 timeout_sec = 2400
 
 [[project.gate]]
