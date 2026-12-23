@@ -145,5 +145,14 @@ class TsqrDepsGateTests(unittest.TestCase):
         self.assertEqual(deps[0]["env"]["BISHOP_AUDIT_PY"], detect.DOTNET_AUDIT_PY)
 
 
+class TsqrIntegrationGateTests(unittest.TestCase):
+    def test_integration_gate_uses_the_init_scripts_of_the_run(self):
+        data = tomllib.loads((ROOT / "projects" / "tsqr.toml").read_text())
+        project = data["project"][0]
+        gate = next(g for g in project["gate"] if g["name"] == "integration")
+        self.assertEqual(gate["env"]["TSQR_DEPLOY_INFRA_DIR"], "{run_dir}/tsqr-deploy/infra")
+        self.assertIn("tsqr-deploy", project["context_repos"])
+
+
 if __name__ == "__main__":
     unittest.main()
