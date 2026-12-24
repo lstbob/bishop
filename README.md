@@ -225,6 +225,13 @@ bishop releases only when the checks pass. It opens the release PR into the main
 
 `no_checks_repos` in the project table lists the repos that have no CI. By default, bishop stops a run as `needs_human` when no check appears for a PR after `ci_appear_grace_sec`. For a listed repo, bishop accepts a PR without checks and merges the release PR without checks.
 
+`context_files` in the project table lists the files with the project rules, for example `CLAUDE.md`. bishop copies them into the run folder at each run start, and every agent reads them there. Write `"repo:path"` to read a file from the base branch of a repo in `context_repos`. This works on a cloud runner. An entry without a repo is a path on this computer. If a file does not exist, the run stops as `needs_human` before any agent call.
+
+```toml
+context_repos = ["tsqr-sdlc"]
+context_files = ["tsqr-sdlc:CLAUDE.md"]
+```
+
 `prepare` lists shell commands that bishop runs in each writable worktree before the first agent call each time it works on a run. They get the gate environment, so they can restore packages with `GITHUB_PACKAGES_TOKEN`. Agents do not get that token.
 
 ```toml
