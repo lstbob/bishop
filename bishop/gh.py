@@ -372,12 +372,17 @@ def issue_state(owner: str, repo: str, number: int) -> str:
     return json.loads(out)["state"]
 
 
+def _patch_pr(owner: str, repo: str, pr: int, fields: dict) -> None:
+    """Use REST: `gh pr edit` also reads the organization teams and needs the scope read:org."""
+    _gh(["api", "-X", "PATCH", f"repos/{owner}/{repo}/pulls/{pr}", "--input", "-"], input=json.dumps(fields))
+
+
 def edit_pr_body(owner: str, repo: str, pr: int, body: str) -> None:
-    _gh(["pr", "edit", str(pr), "-R", f"{owner}/{repo}", "--body-file", "-"], input=_clean(body))
+    _patch_pr(owner, repo, pr, {"body": _clean(body)})
 
 
 def edit_pr(owner: str, repo: str, pr: int, title: str, body: str) -> None:
-    _gh(["pr", "edit", str(pr), "-R", f"{owner}/{repo}", "--title", _clean(title), "--body-file", "-"], input=_clean(body))
+    _patch_pr(owner, repo, pr, {"title": _clean(title), "body": _clean(body)})
 
 
 def issue_comments(owner: str, repo: str, number: int) -> list[dict]:
