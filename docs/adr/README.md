@@ -13,6 +13,7 @@ This folder holds the architecture decision records (ADR) of bishop. Each record
 | 0005 | [Keep open runs current with the base branch](0005-keep-open-runs-current.md) | Accepted | 2026-12-09 | `v0.7.31` |
 | 0006 | [Refresh the context repos when a run starts](0006-refresh-context-repos.md) | Accepted | 2026-12-09 | `v0.7.32` |
 | 0007 | [Send an email when a run succeeds](0007-email-on-success.md) | Accepted | 2026-12-09 | `v0.7.32` |
+| 0008 | [Check the proof of every scenario after the tests step](0008-check-scenario-proof.md) | Proposed | 2026-12-24 | - |
 
 ## Template
 
