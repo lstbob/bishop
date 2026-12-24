@@ -39,7 +39,7 @@ Square nodes are scripts. Round nodes call a model. The hexagon is the optional 
 | spec | model | Writes EARS requirements, Gherkin scenarios, the plan, the test strategy and the complexity. Opus specifies again when the issue is complex. |
 | spec_lint | script | Checks the EARS syntax, the Gherkin structure (Given, When, Then) and the traceability. A bug must be a behaviour change. Sends errors back to the spec node. |
 | spec_gate | human | Optional. Waits for the label `bishop:spec-approved`, or a `/bishop revise` comment. |
-| tests_first | model | Writes the failing unit tests and the e2e step definitions. A script reverts any change outside the tests. |
+| tests_first | model | Writes the failing unit tests and the e2e step definitions. A script reverts any change outside the tests. A second script checks that each scenario has a test in `scenario_map`, that the named tests exist, and that each step of the e2e features has a Reqnroll step definition. If not, the agent runs one more time, and then the run stops with `needs_human`. |
 | red_check | script | Runs the unit gate. For a behaviour change, the new tests must fail before the implementation. |
 | converge | model + script | A bounded loop. Each pass has a fresh context and reads `progress.md`. Scripts run the tamper guard, autoformat, the secret and size checks, and all gates. The loop ends only when every gate passes. |
 | review | model + script | An independent reviewer reads the spec, the traceability and every diff. A script drops findings about files outside the diff. |

@@ -1,7 +1,7 @@
 """Tests-first node and the tamper guard."""
 from __future__ import annotations
 
-from bishop import agent, gitops, guards, shell, state
+from bishop import agent, gitops, guards, proof, shell, state
 from bishop.globs import any_match
 from bishop.graph import Stop
 
@@ -61,6 +61,25 @@ def adopt_existing_tests(f, ctx) -> bool:
     return adopted
 
 
+def _write_tests(f, ctx, suffix: str, log_name: str) -> list[str]:
+    """Run the tests agent and return the scenarios and steps that have no proof."""
+    result = f.call(
+        ctx, role="tests", model=ctx.st.models["tests"], prompt="tests", schema=agent.TESTS_SCHEMA,
+        log_name=log_name, read_only=False, suffix=suffix, session="tests",
+    )
+    if result.data.get("status") == "blocked":
+        raise Stop("needs_human", "tests: " + result.data.get("summary", ""))
+    _revert_non_tests(f, ctx)
+    return proof.problems(ctx, result.data.get("scenario_map", []))
+
+
+def _proof_feedback(problems: list[str]) -> str:
+    return (
+        "Every scenario needs a test, and every step of an e2e feature needs a step definition. Missing:\n\n"
+        + "\n".join(f"- {p}" for p in problems)
+    )
+
+
 def run(f, ctx) -> str:
     st = ctx.st
     strategy = st.plan.get("test_strategy", "behaviour_change")
@@ -71,13 +90,14 @@ def run(f, ctx) -> str:
         suffix = "\n\n## Finding from bishop\n\n" + st.tests_feedback
         st.tests_feedback = ""
     f._log(st, "writing tests first")
-    result = f.call(
-        ctx, role="tests", model=st.models["tests"], prompt="tests", schema=agent.TESTS_SCHEMA,
-        log_name=f"tests-{st.red_retries}", read_only=False, suffix=suffix, session="tests",
-    )
-    if result.data.get("status") == "blocked":
-        raise Stop("needs_human", "tests: " + result.data.get("summary", ""))
-    _revert_non_tests(f, ctx)
+    unproven = _write_tests(f, ctx, suffix, f"tests-{st.red_retries}")
+    if unproven:
+        f._log(st, f"{len(unproven)} problems with the proof of the scenarios; the tests agent runs again")
+        suffix = "\n\n## Finding from bishop\n\n" + _proof_feedback(unproven)
+        unproven = _write_tests(f, ctx, suffix, f"tests-{st.red_retries}-proof")
+    if unproven:
+        st.detail = _proof_feedback(unproven)
+        raise Stop("needs_human", f"tests: {len(unproven)} problems with the proof of the scenarios: {unproven[0]}")
     subject = f"Add failing tests for #{st.number}" if strategy == "behaviour_change" else f"Add tests for #{st.number}"
     if not commit_tests(f, ctx, subject) and not st.tests_commit and not adopt_existing_tests(f, ctx):
         raise Stop("needs_human", "the tests agent produced no tests")

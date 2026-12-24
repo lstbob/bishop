@@ -38,6 +38,7 @@ Title: {{issue_title}}
    - Every scenario has at least one `@REQ-n` tag, and every requirement is tagged on at least one scenario.
    - Tag each scenario with exactly one level: `@unit` (proved by unit tests, no running system), `@api` (an HTTP call to the running system), or `@ui` (a browser on the running system).
    - Use `@api` scenarios when the issue changes an HTTP endpoint. Use `@ui` scenarios when the issue changes or adds something a user sees; set `ui_impact` to match.
+   - An `@api` scenario can check only what an HTTP response shows. bishop puts it in the e2e suite, which cannot read the database. If the API does not return the value (for example, a stored audit column), tag the scenario `@unit` and plan the unit or integration test that proves it.
    - Write steps in the domain's language, not in code. Use `Given` for state, `When` for one action, `Then` for an observable outcome.
    - The e2e suite: {{e2e_hint}}
 7. Write the plan in `plan_markdown` with these sections: Goal, Findings in the code (with `path:line`), Design (name the pattern and say why it fits the existing code), Steps, Tests to add, Out of scope, Risks.
