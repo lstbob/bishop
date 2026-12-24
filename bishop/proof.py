@@ -131,6 +131,8 @@ def step_problems(feature_files: list[Path], e2e_project: Path) -> list[str]:
             continue
         feature = speclint.parse_gherkin(path.read_text())
         for scenario in feature.scenarios:
+            if not {"api", "ui"} & set(speclint.scenario_level_tags(scenario)):
+                continue
             for step in feature.background + scenario.steps:
                 if scenario.outline and _PLACEHOLDER.search(step.text):
                     continue

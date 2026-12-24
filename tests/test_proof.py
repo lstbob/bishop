@@ -79,6 +79,10 @@ class StepTests(ProofCase):
         self.feature.write_text(FEATURE.replace("  @api", "  Background:\n    Given a new step\n\n  @api", 1))
         self.assertEqual(len(self.step_problems()), 1)
 
+    def test_a_unit_scenario_needs_no_binding(self):
+        self.feature.write_text(FEATURE.replace("@api", "@unit") + "    And something new\n")
+        self.assertEqual(self.step_problems(), [])
+
     def test_outline_placeholders_are_not_checked(self):
         self.feature.write_text(FEATURE.replace("Scenario:", "Scenario Outline:").replace("status 3", "status <n>"))
         self.assertEqual(self.step_problems(), [])
