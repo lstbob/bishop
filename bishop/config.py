@@ -378,6 +378,23 @@ def _resolve_path(raw: str, base: Path) -> Path:
     return path
 
 
+def split_context_file(entry: str) -> tuple[str, str]:
+    """Split "repo:path" into its parts. The repo is empty for a file on this computer."""
+    match = re.fullmatch(r"([\w.-]+):(.+)", entry)
+    return (match.group(1), match.group(2)) if match else ("", entry)
+
+
+def _context_file(raw: str, context_repos: list[str], base: Path) -> str:
+    repo, path = split_context_file(raw)
+    if not repo:
+        return str(_resolve_path(raw, base))
+    if repo not in context_repos:
+        raise ValueError(f"project.context_files: {raw!r} names a repo that is not in context_repos")
+    if path.startswith("/") or ".." in Path(path).parts:
+        raise ValueError(f"project.context_files: {raw!r} must be a path inside the repo")
+    return raw
+
+
 def _parse_gate(data: dict) -> Gate:
     gate = _fill("project.gate", Gate, dict(data))
     if gate.kind not in ("check", "format"):
@@ -437,7 +454,7 @@ def _parse_project(data: dict, base: Path) -> Project:
         )
         if key in data
     }
-    files = [str(_resolve_path(p, base)) for p in data.get("context_files", [])]
+    files = [_context_file(p, data.get("context_repos", []), base) for p in data.get("context_files", [])]
     return Project(
         **kwargs,
         context_files=files,

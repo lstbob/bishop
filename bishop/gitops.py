@@ -102,6 +102,15 @@ def add_detached(mirror: Path, path: Path, base: str) -> None:
             ])
 
 
+def read_file(mirror: Path, branch: str, path: str) -> str | None:
+    """Return a file from origin/<branch>, or None when the branch has no such file."""
+    ref = f"origin/{branch}:{path}"
+    kind = shell.run(["git", "-C", str(mirror), "cat-file", "-t", ref], check=False)
+    if kind.returncode != 0 or kind.stdout.strip() != "blob":
+        return None
+    return shell.run(["git", "-C", str(mirror), "show", ref]).stdout
+
+
 def remove_worktree(mirror: Path, path: Path) -> None:
     with repo_lock(str(mirror)):
         shell.run(["git", "-C", str(mirror), "worktree", "remove", "--force", str(path)], check=False)
