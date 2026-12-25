@@ -72,6 +72,7 @@ class RunState:
     awaiting_merge: bool = False
     held_files: list = field(default_factory=list)
     status_comment: int = 0
+    spec_comment: int = 0
     rated: str = ""
     sessions: dict = field(default_factory=dict)
     reviewed: dict = field(default_factory=dict)
