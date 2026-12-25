@@ -59,7 +59,7 @@ class RefreshContextTest(unittest.TestCase):
             gitops.add_detached(mirror, rd / "deploy", "develop")
             commit(origin, "new")
             project = SimpleNamespace(context_repos=["r", "deploy"], develop_branch="develop", branching="gitflow",
-                                      default_branch="main")
+                                      default_branch="main", context_files=[])
             ctx = SimpleNamespace(st=SimpleNamespace(repo="r", owner="o"), e2e_repo="", rd=rd, project=project)
             f = SimpleNamespace(cfg=SimpleNamespace(workdir=workdir))
             with mock.patch.object(gitops, "sanitize"):

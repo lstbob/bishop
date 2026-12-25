@@ -6,6 +6,7 @@ from pathlib import Path
 
 from bishop import branching, gitops, shell, state
 from bishop import env as envmod
+from bishop.config import split_context_file
 from bishop.graph import Stop
 from bishop.stages import sync
 
@@ -37,10 +38,6 @@ def run(f, ctx) -> str:
             st.e2e_base = e2e_plan.base
         gitops.add_worktree(e2e_mirror, ctx.e2e_wt, st.e2e_branch, ctx.base_for(ctx.e2e_repo))
     refresh_context(f, ctx)
-    for file in project.context_files:
-        src = Path(file)
-        if src.exists():
-            shutil.copy2(src, ctx.rd / src.name)
     state.save(st, ctx.rd)
     return "ok"
 
@@ -70,6 +67,26 @@ def refresh_context(f, ctx) -> None:
             m, ctx.rd / name,
             branching.read_branch(project, gitops.remote_branch_exists(m, project.develop_branch)),
         )
+    copy_context_files(f, ctx)
+
+
+def copy_context_files(f, ctx) -> None:
+    """Copy the context files into the run folder. A missing file stops the run before any agent call."""
+    project = ctx.project
+    for entry in project.context_files:
+        repo, path = split_context_file(entry)
+        if not repo:
+            src = Path(path)
+            if not src.is_file():
+                raise Stop("needs_human", f"the context file {path} does not exist on this computer")
+            shutil.copy2(src, ctx.rd / src.name)
+            continue
+        mirror = gitops.ensure_mirror(f.cfg.workdir, ctx.st.owner, repo)
+        branch = branching.read_branch(project, gitops.remote_branch_exists(mirror, project.develop_branch))
+        text = gitops.read_file(mirror, branch, path)
+        if text is None:
+            raise Stop("needs_human", f"the context file {path} does not exist in {repo} on {branch}")
+        (ctx.rd / Path(path).name).write_text(text)
 
 
 def adopt_remote_commits(f, ctx) -> None:

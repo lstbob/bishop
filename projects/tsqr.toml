@@ -7,7 +7,7 @@ repos = [
   "tsqr-support", "tsqr-support-ui", "tsqr-tool-lib", "tsqr-ui", "tsqr-e2e",
 ]
 context_repos = ["tsqr-domain", "tsqr-sdlc", "tsqr-deploy"]
-context_files = ["~/dev/tsqr/CLAUDE.md"]
+context_files = ["tsqr-sdlc:CLAUDE.md"]
 skip_title_prefixes = ["[Epic]"]
 branching = "gitflow"
 review_paths = [
