@@ -1,18 +1,15 @@
 """Human approval node for the specification."""
 from __future__ import annotations
 
-from bishop import gh, speclint
+from bishop import gh, publish
 
-MARKER = "**bishop specification**"
+MARKER = publish.SPEC_MARKER
 
 
 def _post(f, ctx) -> None:
-    st, spec = ctx.st, ctx.st.plan
-    reqs, features = spec.get("requirements", []), spec.get("features", [])
+    st = ctx.st
     body = (
-        f"{MARKER}\n\n## Requirements (EARS)\n\n{speclint.render_requirements(reqs)}\n\n"
-        f"## Features\n\n{speclint.render_features(features)}\n\n## Traceability\n\n"
-        f"{speclint.render_traceability(speclint.traceability(reqs, features))}\n\n"
+        f"{publish.render_spec(st.plan)}\n\n"
         "Add the label `bishop:spec-approved` to continue, or comment `/bishop revise <feedback>`."
     )
     gh.comment(st.owner, st.repo, st.number, body)

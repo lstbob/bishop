@@ -37,7 +37,7 @@ Square nodes are scripts. Round nodes call a model. The hexagon is the optional 
 | workspace | script | Makes its own clone and a git worktree under `~/.bishop`. Picks the branch name and the base branch from the git flow. Adds the context repos and the separate e2e repo, if any. When a run starts or resumes, takes new commits from `origin/<branch>` and merges the base branch (not at ci, ci_fix, sync or finish). Every run start also moves the context repos to the newest base. |
 | context | script | Checks that the paths and symbols in the issue exist. Lists the test layout and the files. |
 | spec | model | Writes EARS requirements, Gherkin scenarios, the plan, the test strategy and the complexity. Opus specifies again when the issue is complex. |
-| spec_lint | script | Checks the EARS syntax, the Gherkin structure (Given, When, Then) and the traceability. A bug must be a behaviour change. Sends errors back to the spec node. |
+| spec_lint | script | Checks the EARS syntax, the Gherkin structure (Given, When, Then) and the traceability. A bug must be a behaviour change. Sends errors back to the spec node. When the checks pass, bishop posts the spec as a comment on the issue. |
 | spec_gate | human | Optional. Waits for the label `bishop:spec-approved`, or a `/bishop revise` comment. |
 | tests_first | model | Writes the failing unit tests and the e2e step definitions. A script reverts any change outside the tests. A second script checks that each scenario has a test in `scenario_map`, that the named tests exist, and that each step of the e2e features has a Reqnroll step definition. If not, the agent runs one more time, and then the run stops with `needs_human`. |
 | red_check | script | Runs the unit gate. For a behaviour change, the new tests must fail before the implementation. |
@@ -79,6 +79,8 @@ Each requirement uses the Easy Approach to Requirements Syntax (EARS). EARS has 
 5. Optional feature: `Where <feature>, ...`
 
 Each scenario has a `@REQ-n` tag and one level tag: `@unit`, `@api` or `@ui`.
+
+bishop writes the spec in one comment on the issue: the requirements, the scenarios and the traceability table. If the same run specifies again, bishop edits this comment. If the comment fails, bishop logs the error and the run continues. With `approve = true` in `[project.spec]`, the spec gate posts each version as a new comment and waits for the approval. `bishop spec` posts no comment. If the scenarios are too long for a GitHub comment, the comment lists the feature files instead.
 
 The table shows the required steps for each test strategy.
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from bishop import speclint
+from bishop import publish, speclint
 from bishop.graph import Stop
 
 
@@ -94,4 +94,6 @@ def run(f, ctx) -> str:
             raise Stop("needs_human", "spec lint: " + "; ".join(errors[:3]))
         return "errors"
     write_spec(ctx)
+    if not ctx.spec_only and not spec_cfg.approve:
+        publish.publish_spec(st, f._log_plain)
     return "ok"
