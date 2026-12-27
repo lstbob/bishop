@@ -97,6 +97,20 @@ class StepTests(ProofCase):
         self.steps.unlink()
         self.assertEqual(self.step_problems(), [])
 
+    def test_a_project_with_bindings_only_in_a_template_is_not_checked(self):
+        template = self.project / "templates" / "dotnet" / "Steps"
+        template.mkdir(parents=True)
+        self.steps.rename(template / "Steps.cs")
+        self.feature.write_text(FEATURE + "    And something new\n")
+        self.assertEqual(self.step_problems(), [])
+
+    def test_a_template_binding_does_not_match_a_step_of_the_project(self):
+        template = self.project / "templates"
+        template.mkdir()
+        (template / "Steps.cs").write_text(STEPS)
+        self.steps.write_text(STEPS.replace("    [Then(", "    // [Then("))
+        self.assertEqual(len(self.step_problems()), 1)
+
     def test_a_feature_that_a_person_moved_is_not_checked(self):
         self.feature.unlink()
         self.assertEqual(self.step_problems(), [])

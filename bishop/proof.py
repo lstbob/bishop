@@ -10,6 +10,7 @@ from bishop import speclint
 from bishop.globs import any_match
 
 SKIP_DIRS = {".git", "bin", "obj", "node_modules"}
+TEMPLATE_DIR = "templates"
 _ATTRIBUTE = re.compile(r"[\[,]\s*(Given|When|Then|StepDefinition)(?:Attribute)?\b\s*")
 _LITERAL = re.compile(r'\(\s*(?:@"((?:[^"]|"")*)"|"((?:[^"\\]|\\.)*)")')
 _PATH = re.compile(r"[\w.\-]+(?:/[\w.\-]+)*\.(?:cs|ts|tsx|js|mjs|py|go|rs|java|kt|sh|feature)")
@@ -92,6 +93,8 @@ def reqnroll_bindings(root: Path) -> list[tuple[str, re.Pattern]] | None:
     """The step bindings below root. None when there are none, or when one cannot be read from the text."""
     found: list[tuple[str, re.Pattern]] = []
     for path in _files(root):
+        if TEMPLATE_DIR in path.relative_to(root).parts[:-1]:
+            continue
         if path.name in ("reqnroll.json", "specflow.json"):
             try:
                 settings = json.loads(path.read_text(errors="replace"))
