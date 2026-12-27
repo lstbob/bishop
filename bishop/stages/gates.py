@@ -73,7 +73,7 @@ def static_pass(f, ctx) -> dict | None:
         hits = guards.static_checks(diff, ctx.project) + guards.gitleaks_hits(wt)
         secrets = [h for h in hits if h.startswith("secret:")]
         if secrets:
-            raise Stop("needs_human", "secret found in the change: " + "; ".join(secrets[:3]), publish_work=False)
+            raise Stop("needs_human", "secret found in the change: " + _secret_places(secrets), publish_work=False)
         sizes = [h for h in hits if h.startswith("size:")]
         if sizes:
             raise Stop("needs_human", sizes[0][len("size: "):], publish_work=False)
@@ -86,12 +86,16 @@ def static_pass(f, ctx) -> dict | None:
     }
 
 
+def _secret_places(secrets: list[str]) -> str:
+    return "; ".join(s.removeprefix("secret: ") for s in secrets[:3])
+
+
 def check_branch(ctx, repo: str, wt: Path) -> None:
     """Stop the run before a push if the branch diff holds a secret or is too large."""
     hits = guards.branch_hits(wt, ctx.base_for(repo), ctx.project)
     secrets = [h for h in hits if h.startswith("secret:")]
     if secrets:
-        raise Stop("needs_human", f"secret found in the branch {repo}: " + "; ".join(secrets[:3]), publish_work=False)
+        raise Stop("needs_human", f"secret found in the branch {repo}: " + _secret_places(secrets), publish_work=False)
     sizes = [h for h in hits if h.startswith("size:")]
     if sizes:
         raise Stop("needs_human", sizes[0][len("size: "):], publish_work=False)
