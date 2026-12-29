@@ -163,6 +163,8 @@ bishop propose-tests --apply        # open issues to add integration tests
 
 The repository is also a Claude Code plugin with the skill `/bishop`. Load it with `claude --plugin-dir ~/dev/bishop`. Then type `/bishop tsqr-communities#32`.
 
+The skill `/bishop-status` shows the open PRs, and which issues run, are paused, need a person or wait, with the reason. It only reads GitHub, so it also works in a cloud session. Without Claude Code, run `python3 skills/bishop-status/scripts/board.py`.
+
 ### From a phone, with the computer off
 
 This needs the cloud watcher. See [Run it in the cloud](#run-it-in-the-cloud).
