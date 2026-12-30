@@ -1,6 +1,6 @@
 ---
 name: bishop
-description: Run the bishop software factory on GitHub issues from this session. Use when the user types /bishop with issue references (for example /bishop tsqr-communities#32) or asks to queue, run, or check bishop runs.
+description: Run the bishop software factory on GitHub issues from this session. Use when the user types /bishop with issue references (for example /bishop greeter#32) or asks to queue, run, or check bishop runs.
 ---
 
 # bishop
