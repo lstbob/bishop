@@ -205,6 +205,10 @@ class ConfigTest(unittest.TestCase):
 
     def test_example_config(self):
         cfg = load_config(ROOT / "bishop.example.toml")
+        self.assertEqual([(p.name, p.repos) for p in cfg.projects], [("greeter", ["greeter"])])
+
+    def test_tsqr_config(self):
+        cfg = load_config(ROOT / "cloud" / "config.toml")
         project = cfg.project_for("lstbob", "tsqr-ui")
         self.assertEqual(len(project.repos), 15)
         self.assertEqual(project.board.number, 4)

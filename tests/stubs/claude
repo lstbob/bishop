@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Stands in for Claude Code: writes the files of each role and prints its structured output."""
+import json
+import os
+import sys
+from pathlib import Path
+
+SOURCE = Path("src/greet.js")
+VERSIONS = [
+    'export function greet(name) {\n  return `Hello, ${name || "guest"}!`;\n}\n',
+    'export function greet(name) {\n  return `Hello, ${name?.trim() || "guest"}!`;\n}\n',
+    'const FALLBACK = "guest";\n\nexport function greet(name) {\n'
+    '  return `Hello, ${name?.trim() || FALLBACK}!`;\n}\n',
+]
+TEST = '''import assert from "node:assert/strict";
+import { test } from "node:test";
+import { greet } from "./greet.js";
+
+test("greets_a_guest_without_a_name", () => {
+  assert.equal(greet(""), "Hello, guest!");
+});
+'''
+FEATURE = '''Feature: Greeting
+
+  @REQ-1 @unit
+  Scenario: A guest without a name
+    Given a guest without a name
+    When the greeter greets the guest
+    Then the greeting is "Hello, guest!"
+'''
+
+
+def write_next_version():
+    current = SOURCE.read_text()
+    index = VERSIONS.index(current) + 1 if current in VERSIONS else 0
+    SOURCE.write_text(VERSIONS[index])
+
+
+def rate():
+    return {"complexity": "simple", "reason": "one function"}
+
+
+def spec():
+    return {
+        "decision": "go", "reason": "", "plan_markdown": "Change greet().", "acceptance": ["A default name"],
+        "files": ["src/greet.js"], "risk": "low", "complexity": "simple", "complexity_reason": "one function",
+        "test_strategy": "behaviour_change", "tests_to_add": ["src/fallback.test.js"],
+        "requirements": [{
+            "id": "REQ-1", "pattern": "event",
+            "text": "When a guest has no name, the greeter shall greet the guest as guest.",
+        }],
+        "features": [{"path": "greeting.feature", "content": FEATURE}], "ui_impact": "none", "api_impact": False,
+    }
+
+
+def tests():
+    Path("src/fallback.test.js").write_text(TEST)
+    return {
+        "status": "done", "summary": "Added one test.", "files": ["src/fallback.test.js"],
+        "scenario_map": [{"scenario": "A guest without a name", "tests": ["src/fallback.test.js"]}],
+    }
+
+
+def implement():
+    write_next_version()
+    return {
+        "status": "done", "summary": "Added a default name.", "commit_subject": "Greet a guest without a name",
+        "pr_body": "Adds a default name.", "tests": [], "notes_for_reviewer": "", "next_steps": "",
+    }
+
+
+def fix():
+    write_next_version()
+    return {
+        "status": "done", "summary": "Fixed the finding.", "commit_subject": "Fix the finding",
+        "addressed": ["the finding"], "not_addressed": [], "next_steps": "",
+    }
+
+
+def review():
+    if "trim()" in SOURCE.read_text():
+        return security()
+    return {
+        "verdict": "changes_requested", "summary": "One finding.",
+        "findings": [{
+            "severity": "major", "file": "src/greet.js", "line": 2, "title": "A name of spaces",
+            "detail": "A name of spaces gives an empty greeting.", "fix": "Trim the name.",
+        }],
+    }
+
+
+def security():
+    return {"verdict": "approve", "summary": "No findings.", "findings": []}
+
+
+role = os.environ.get("BISHOP_ROLE", "")
+prompt = sys.stdin.read()
+with open(os.environ["STUB_DIR"] + "/prompts.txt", "a") as log:
+    log.write(f"=== {role}\n{prompt}\n")
+data = globals()[role]()
+print(json.dumps({"type": "result", "is_error": False, "structured_output": data, "total_cost_usd": 0.01}))

@@ -136,14 +136,14 @@ Gates and project commands run in `bash -c`, not in a login shell. Agents and ga
 exec env PYTHONPATH=$HOME/dev/bishop python3 -m bishop "$@"
 ```
 
-5. Copy `bishop.example.toml` to `~/.config/bishop/config.toml`. Set `include` to your project files.
+5. Copy `bishop.example.toml` to `~/.config/bishop/config.toml`. Write a project file with `bishop init`, and set `include` to it.
 6. Run `bishop doctor`. Every line must show `ok`.
 7. Run `bishop labels`. It creates the labels in each repository.
 
 ## Use it
 
 ```bash
-bishop init owner/repo --write projects/myrepo.toml   # detect the stack and write a project file
+bishop init acme/greeter --write greeter.toml   # detect the stack and write a project file
 bishop spec repo#12                 # write and lint the spec only
 bishop run repo#12                  # run one issue
 bishop run repo#12 --until gated    # stop after the gates
@@ -152,7 +152,7 @@ bishop run repo#12 --no-wait        # do not wait for a usage limit to reset
 bishop queue repo#12                # add the "bishop" label
 bishop watch --interval 300         # process every labeled issue
 bishop watch --for 240              # stop the watcher after 240 minutes, when the current work is done
-bishop graph --project tsqr         # print the graph as Mermaid
+bishop graph --project greeter      # print the graph as Mermaid
 bishop status
 bishop cost                         # spent today and in total, from the ledger
 bishop notify-test                  # send one test notification
@@ -161,7 +161,7 @@ bishop propose-tests --apply        # open the issues that the project defines i
 
 ### In Claude Code
 
-The repository is also a Claude Code plugin with the skill `/bishop`. Load it with `claude --plugin-dir ~/dev/bishop`. Then type `/bishop tsqr-communities#32`.
+The repository is also a Claude Code plugin with the skill `/bishop`. Load it with `claude --plugin-dir ~/dev/bishop`. Then type `/bishop greeter#1`.
 
 The skill `/bishop-status` shows the open PRs, and which issues run, are paused, need a person or wait, with the reason. It only reads GitHub, so it also works in a cloud session. Without Claude Code, run `python3 skills/bishop-status/scripts/board.py`.
 
@@ -188,7 +188,9 @@ To run the dashboard as a service too, copy `contrib/bishop-monitor.service` to 
 
 ## Any project
 
-`bishop init` detects .NET, Node, Python, Go, Rust, Maven and Gradle and writes preset gates. Set `gates = "auto"` to use the presets. In `gates = "auto"` mode or with `preset_extend`, bishop detects the preset gates once from the base commit and keeps them in the run state.
+`examples/greeter` is a small sample project in JavaScript. `examples/greeter.toml` is its project file, exactly as `bishop init` writes it. The test `tests/test_sample_project.py` runs bishop on this project from the issue to the release. Only `gh` and `claude` are stubs in this test.
+
+`bishop init` detects .NET, Node, Python, Go, Rust, Maven and Gradle and writes preset gates. It also writes the patterns of the test files (`test_globs`) for these languages. Check these patterns: bishop reverts a new test file that matches none of them. Set `gates = "auto"` to use the presets. In `gates = "auto"` mode or with `preset_extend`, bishop detects the preset gates once from the base commit and keeps them in the run state.
 
 The `[project.e2e]` table sets the e2e suite. `repo` sets the repository that holds the suite. An empty value means the suite is in the same repo. Each repo can override any key in `[project.e2e.repos."<repo>"]`. Lists replace the default and `env` merges. Set `enabled = false` to turn e2e off for a repo. The text `{repo}` and `{sln_name}` (the solution name of the repo) work in `features_dir`, `hint` and the commands. `up` starts the stack and prints lines `BISHOP_ENV KEY=VALUE`. `env_prefixes` lists the name prefixes that these lines can set (default `["BISHOP_", "E2E_"]`). Each prefix starts with an upper-case letter, has only upper-case letters, digits and `_`, and ends with `_`. `down` stops the stack. `api` and `ui` run the tagged tests. `infra_patterns` is a list of regular expressions. A line of the e2e output that matches one of them is an infrastructure failure: bishop stops the run and calls no agent.
 
@@ -203,8 +205,6 @@ api = ["npx playwright test --grep @api"]
 ui = ["npx playwright test --grep @ui"]
 ```
 
-For tsqr, each repo owns its e2e suite. The .NET repos use Reqnroll, `tsqr-ui` uses `playwright-bdd`, and `tsqr-deploy` uses shell checks. The stack scripts are in `tsqr-deploy/e2e`. The tsqr project adds the prefix `TSQR_`, because `stack-up.sh` prints `TSQR_BASE_URL` and other `TSQR_` names.
-
 `test_support_globs` lists files such as solution and test project files. The tests-first guard keeps them, and the tamper guard does not lock them. The tamper guard locks every test file that exists at the tests commit (or at the base when no tests commit exists), not only the files of the tests agent.
 
 ## Requirements for target repositories
@@ -214,8 +214,6 @@ bishop can finish a run only when the target repository meets these requirements
 1. A .NET repo has one solution file (`.sln` or `.slnx`) at the repo root or one level down. The preset gates run `dotnet test` on it. Without it, the gates stop with `bishop: no .sln or .slnx file at the repo root or one level down`.
 2. The CI of the repo can pass for a pull request without help. Set every secret that the workflows need before you queue an issue. For example, if a CI job clones other private repositories, give the job a read token. bishop merges only after CI passes, and a missing secret fails each CI fix round.
 3. Issues in the same repository run one at a time, also with `max_parallel` above 1. If the base branch moves during a run, the `sync` node merges it into the PR branch before the merge. A conflict that the fix agent cannot resolve stops the run.
-
-The tsqr project keeps a log of the issues that stopped its runs in `tsqr-sdlc/bishop-issues-log`.
 
 ## Git flow
 
@@ -232,8 +230,8 @@ bishop releases only when the checks pass. It opens the release PR into the main
 `context_files` in the project table lists the files with the project rules, for example `CLAUDE.md`. bishop copies them into the run folder at each run start, and every agent reads them there. Write `"repo:path"` to read a file from the base branch of a repo in `context_repos`. This works on a cloud runner. An entry without a repo is a path on this computer. If a file does not exist, the run stops as `needs_human` before any agent call.
 
 ```toml
-context_repos = ["tsqr-sdlc"]
-context_files = ["tsqr-sdlc:CLAUDE.md"]
+context_repos = ["handbook"]
+context_files = ["handbook:CLAUDE.md"]
 ```
 
 `prepare` lists shell commands that bishop runs in each writable worktree before the first agent call each time it works on a run. They get the gate environment, so they can restore packages with `GITHUB_PACKAGES_TOKEN`. Agents do not get that token.
@@ -440,8 +438,6 @@ Limits of the cloud watcher:
 3. A run uses the code that it started with. To use a new bishop version at once, cancel the active run and start the workflow by hand.
 4. The cloud watcher measures the Claude usage with its own token. Its numbers can be different from the numbers of a local watcher.
 5. GitHub can delay or drop scheduled runs. The chain does not depend on the schedule.
-
-The e2e stack needs an env file. The tsqr project starts it in two steps: if the file in `BISHOP_DEPLOY_ENV` does not exist, the first command writes one with `tsqr-deploy/e2e/ci-prepare.sh` into the temp folder of the runner (`RUNNER_TEMP`), outside the work folder that the cache keeps. The file holds generated secrets, so it must not go into the cache. The tsqr project does not set `BISHOP_DEPLOY_ENV`, so every e2e run makes its env file from the current `.env.example` of tsqr-deploy.
 
 ## Trusted issues
 

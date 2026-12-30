@@ -30,6 +30,18 @@ NODE_AUDIT = {
     "pnpm": "pnpm audit --audit-level high",
     "yarn": "yarn npm audit --severity high",
 }
+COMMON_TEST_GLOBS = ["test/**", "tests/**"]
+TEST_GLOBS = {
+    "dotnet": ["**/*Tests.cs"],
+    "node": [
+        "**/*.test.[jt]s*", "**/*.test.[cm][jt]s", "**/*.spec.[jt]s*", "**/*.spec.[cm][jt]s", "**/__tests__/**",
+    ],
+    "python": ["**/test_*.py", "**/*_test.py", "**/conftest.py"],
+    "go": ["**/*_test.go", "**/testdata/**"],
+    "rust": ["**/tests/**"],
+    "maven": ["**/src/test/**"],
+    "gradle": ["**/src/test/**"],
+}
 NPM_DEFAULT_TEST = 'echo "Error: no test specified" && exit 1'
 
 
@@ -54,6 +66,11 @@ def detect(root: Path) -> list[str]:
     if _has(root, "build.gradle", "build.gradle.kts"):
         stacks.append("gradle")
     return stacks
+
+
+def test_globs(stacks: list[str]) -> list[str]:
+    found = COMMON_TEST_GLOBS + [glob for stack in stacks for glob in TEST_GLOBS[stack]]
+    return list(dict.fromkeys(found))
 
 
 def node_pm(root: Path) -> str:

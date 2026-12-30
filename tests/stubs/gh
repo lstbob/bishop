@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Stands in for the gh CLI: issues and PRs in a JSON file, merges in a bare repository."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(os.environ["STUB_DIR"])
+STORE = ROOT / "github.json"
+BARE = ROOT / "remote" / "acme" / "greeter.git"
+URL = "https://github.com/acme/greeter"
+args = sys.argv[1:]
+data = json.loads(STORE.read_text())
+
+
+def option(name, default=""):
+    return args[args.index(name) + 1] if name in args else default
+
+
+def git(*cmd, cwd=BARE):
+    return subprocess.run(["git", *cmd], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit_on(branch, action):
+    with tempfile.TemporaryDirectory() as tmp:
+        git("clone", "-q", "-b", branch, str(BARE), tmp)
+        action(tmp)
+        git("push", "-q", "origin", branch, cwd=tmp)
+
+
+def move_develop(tmp):
+    Path(tmp, "NOTES.md").write_text("A change by a person during the run.\n")
+    git("add", "-A", cwd=tmp)
+    git("commit", "-q", "-m", "Add notes", cwd=tmp)
+
+
+def checks(pr):
+    if not pr["head"].startswith("feature/"):
+        return "pass"
+    if "FALLBACK" not in git("show", f"{pr['head']}:src/greet.js"):
+        return "fail"
+    if not data["develop_moved"]:
+        data["develop_moved"] = True
+        commit_on("develop", move_develop)
+    return "pass"
+
+
+def merge(pr):
+    commit_on(pr["base"], lambda tmp: git(
+        "merge", "-q", "--no-ff", "-m", f"Merge PR {pr['number']}", f"origin/{pr['head']}", cwd=tmp))
+    if "--delete-branch" in args:
+        git("branch", "-D", pr["head"])
+    pr["state"] = "MERGED"
+
+
+def labels():
+    known = data["issue"]["labels"] if args[2] == "1" else data["prs"][args[2]]["labels"]
+    for name in filter(None, option("--add-label").split(",")):
+        if name not in known:
+            known.append(name)
+    for name in filter(None, option("--remove-label").split(",")):
+        if name in known:
+            known.remove(name)
+
+
+def issue(action):
+    item = data["issue"]
+    if action == "view":
+        print(json.dumps({**item, "labels": [{"name": n} for n in item["labels"]]}))
+    elif action == "edit":
+        labels()
+    elif action == "comment":
+        data["comments"].append(sys.stdin.read())
+    elif action == "close":
+        item["state"] = "CLOSED"
+        data["comments"].append(option("--comment"))
+    else:
+        raise SystemExit(f"unknown issue command: {args}")
+
+
+def pull(action):
+    if action == "list":
+        head = option("--head")
+        found = [p for p in data["prs"].values() if p["state"] == "OPEN" and (not head or p["head"] == head)]
+        print(json.dumps(found))
+        return
+    if action == "create":
+        number = str(len(data["prs"]) + 2)
+        data["prs"][number] = {
+            "number": int(number), "head": option("--head"), "base": option("--base"),
+            "title": option("--title"), "body": sys.stdin.read(), "state": "OPEN", "labels": [],
+            "isDraft": "--draft" in args,
+        }
+        print(f"{URL}/pull/{number}")
+        return
+    pr = data["prs"][args[2]]
+    if action == "view":
+        print(pr["state"] if "-q" in args else json.dumps(pr))
+    elif action == "checks":
+        result = checks(pr)
+        print(json.dumps([{"name": "test", "bucket": result, "state": result, "link": f"{URL}/actions/runs/1"}]))
+    elif action == "merge":
+        merge(pr)
+    else:
+        raise SystemExit(f"unknown pr command: {args}")
+
+
+def run(action):
+    if action == "list":
+        print(json.dumps([{"databaseId": 1, "conclusion": "failure", "status": "completed"}]))
+    elif action == "view":
+        print("lint: give the text a name")
+    else:
+        raise SystemExit(f"unknown run command: {args}")
+
+
+def api(first):
+    if first == "graphql":
+        print(json.dumps({"data": {"repository": {"issue": {
+            "author": {"login": "acme"}, "userContentEdits": {"nodes": []},
+            "timelineItems": {"nodes": [{
+                "__typename": "LabeledEvent", "actor": {"login": "acme"}, "label": {"name": "bishop"},
+            }]},
+        }}}}))
+    elif "/rules/branches/" in first:
+        print("[]")
+    elif first.endswith("/comments"):
+        data["comments"].append(json.load(sys.stdin)["body"])
+        print(json.dumps({"id": len(data["comments"])}))
+    else:
+        raise SystemExit(f"unknown api path: {args}")
+
+
+{"issue": issue, "pr": pull, "run": run, "api": api}[args[0]](args[1])
+STORE.write_text(json.dumps(data, indent=1))
