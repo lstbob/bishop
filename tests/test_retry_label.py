@@ -66,6 +66,48 @@ class RetryLabelTests(unittest.TestCase):
             for call in comment.call_args_list:
                 self.assertFalse(call.args[3].startswith("**bishop did not retry"))
 
+    def held_run(self, d):
+        rd = make_run(d, 7, ["triaged", "needs_human"])
+        st = state.load(rd)
+        st.push_pending = {"r": "digest"}
+        state.save(st, rd)
+        return rd
+
+    def test_push_approval_alone_approves_the_held_push(self):
+        with tempfile.TemporaryDirectory() as d:
+            rd = self.held_run(d)
+            edit, _ = self.run_retry(d, "any", {7: ["bishop:push-approved"]})
+            self.assertEqual(state.load(rd).push_approved, {"r": "digest"})
+            edit.assert_any_call("o", "r", 7, [], ["bishop:push-approved"])
+
+    def test_retry_alone_does_not_approve_the_held_push(self):
+        with tempfile.TemporaryDirectory() as d:
+            rd = self.held_run(d)
+            self.run_retry(d, "any", {7: ["bishop:retry"]})
+            self.assertEqual(state.load(rd).push_approved, {})
+
+    def test_retry_with_a_push_approval_keeps_the_approval(self):
+        with tempfile.TemporaryDirectory() as d:
+            rd = self.held_run(d)
+            edit, comment = self.run_retry(d, "any", {7: ["bishop:retry", "bishop:push-approved"]})
+            self.assertEqual(state.load(rd).stage, "triaged")
+            self.assertEqual(state.load(rd).push_approved, {"r": "digest"})
+            edit.assert_any_call("o", "r", 7, [], ["bishop:push-approved", "bishop:retry"])
+            comment.assert_called_once()
+            self.assertIn("a person approved the push", comment.call_args.args[3])
+
+    def test_untrusted_push_approval_with_a_trusted_retry_does_not_approve(self):
+        with tempfile.TemporaryDirectory() as d:
+            rd = self.held_run(d)
+            f = make_factory(d, "any")
+            data = {7: ["bishop:retry", "bishop:push-approved"]}
+            with mock.patch.object(gh, "list_labeled", side_effect=labeled(data)), \
+                    mock.patch.object(f, "_label_trusted", side_effect=lambda ref, label: label == "bishop:retry"), \
+                    mock.patch.object(gh, "edit_labels"), mock.patch.object(gh, "comment"):
+                f._retry_by_label()
+            self.assertEqual(state.load(rd).stage, "triaged")
+            self.assertEqual(state.load(rd).push_approved, {})
+
     def test_retry_label_without_run_comments(self):
         with tempfile.TemporaryDirectory() as d:
             edit, comment = self.run_retry(d, "any", {8: ["bishop:retry"]})
