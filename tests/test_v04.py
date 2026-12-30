@@ -246,35 +246,34 @@ class BranchingTests(unittest.TestCase):
 
 class E2ETests(unittest.TestCase):
     def proj(self):
-        cfg = load_config(ROOT / "cloud" / "config.toml")
+        cfg = load_config(ROOT / "tests" / "fixtures" / "shop.toml")
         return cfg, cfg.projects[0]
 
     def test_e2e_for_merge(self):
         _, p = self.proj()
-        ui = e2e_for(p, "tsqr-ui")
+        ui = e2e_for(p, "shop-ui")
         self.assertEqual((ui.api, ui.features_dir), ([], "e2e/features"))
         self.assertEqual(ui.env["E2E_UI"], "1")
-        self.assertNotIn("BISHOP_DEPLOY_ENV", ui.env)
         self.assertEqual(ui.up, p.e2e.up)
-        self.assertEqual(e2e_for(p, "tsqr-domain").enabled, False)
+        self.assertEqual(e2e_for(p, "shop-docs").enabled, False)
 
     def test_disabled_has_no_gates(self):
         cfg, p = self.proj()
-        names = [g.name for g in cfg.gates_for(p, "tsqr-sdlc", Path("/nonexistent"))]
+        names = [g.name for g in cfg.gates_for(p, "shop-docs", Path("/nonexistent"))]
         self.assertFalse([n for n in names if n.startswith("e2e")])
-        self.assertIn("e2e-api", [g.name for g in cfg.gates_for(p, "tsqr-communities")])
-        self.assertEqual([g.name for g in cfg.gates_for(p, "tsqr-ui") if g.name.startswith("e2e")], ["e2e-ui"])
+        self.assertIn("e2e-api", [g.name for g in cfg.gates_for(p, "shop-api")])
+        self.assertEqual([g.name for g in cfg.gates_for(p, "shop-ui") if g.name.startswith("e2e")], ["e2e-ui"])
 
     def test_placeholders(self):
         _, p = self.proj()
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "TSQR.Communities.sln").write_text("")
-            got = e2e_for(p, "tsqr-communities", Path(d))
-            self.assertEqual(got.features_dir, "tests/TSQR.Communities.E2E/Features")
-            self.assertIn("tests/TSQR.Communities.E2E", got.hint)
-            (Path(d) / "TSQR.Communities.sln").unlink()
+            (Path(d) / "Shop.Orders.sln").write_text("")
+            got = e2e_for(p, "shop-api", Path(d))
+            self.assertEqual(got.features_dir, "tests/Shop.Orders.E2E/Features")
+            self.assertIn("tests/Shop.Orders.E2E", got.hint)
+            (Path(d) / "Shop.Orders.sln").unlink()
             (Path(d) / "Plain.slnx").write_text("")
-            self.assertEqual(e2e_for(p, "x", Path(d)).features_dir, "tests/TSQR.Plain.E2E/Features")
+            self.assertEqual(e2e_for(p, "x", Path(d)).features_dir, "tests/Shop.Plain.E2E/Features")
         self.assertIn("{sln_name}", e2e_for(p, "x").features_dir)
 
     def test_repo_placeholder_and_env_var(self):
@@ -358,7 +357,7 @@ class NotifyTests(unittest.TestCase):
     def cfg(self, d, **kw):
         return SimpleNamespace(
             workdir=Path(d),
-            notify=Notify(github_repo="lstbob/bishop", workflow="notify.yml", assignee="lstbob", **kw),
+            notify=Notify(github_repo="acme/rules", workflow="notify.yml", assignee="someone", **kw),
         )
 
     def test_body_and_title(self):
@@ -387,10 +386,10 @@ class NotifyTests(unittest.TestCase):
                 self.assertFalse(notify.send(cfg, "failed", "T", "B", now=NOW + timedelta(hours=1)))
                 self.assertTrue(notify.send(cfg, "failed", "T", "B", now=NOW + timedelta(hours=25)))
             args = run.call_args_list[0].args[0]
-            self.assertEqual(args[:6], ["gh", "workflow", "run", "notify.yml", "-R", "lstbob/bishop"])
+            self.assertEqual(args[:6], ["gh", "workflow", "run", "notify.yml", "-R", "acme/rules"])
             self.assertIn("title=T", args)
             self.assertEqual(len(next(a for a in args if a.startswith("body="))), 5 + 60000)
-            self.assertIn("assignee=lstbob", args)
+            self.assertIn("assignee=someone", args)
             self.assertIn("labels=bishop-alert,failed", args)
 
     def test_failed_send_is_not_recorded(self):
@@ -432,10 +431,6 @@ class NotifyTests(unittest.TestCase):
             self.assertEqual(kwargs["env"]["BISHOP_NOTIFY_TITLE"], "Title")
             self.assertEqual(kwargs["env"]["BISHOP_NOTIFY_BODY"], "Body")
 
-    def test_config_notify(self):
-        cfg = load_config(ROOT / "cloud" / "config.toml")
-        self.assertEqual((cfg.notify.github_repo, cfg.notify.assignee), ("lstbob/bishop", "lstbob"))
-
     def test_notify_on_stop(self):
         with tempfile.TemporaryDirectory() as d:
             f = factory(d)
@@ -446,16 +441,6 @@ class NotifyTests(unittest.TestCase):
                     mock.patch.object(pipeline.notify, "send") as send:
                 f._handle_stop(ctx, Stop("needs_human", "why"))
             send.assert_not_called()
-
-
-class TsqrProjectFileTests(unittest.TestCase):
-    def test_e2e_does_not_pin_a_deploy_env_file(self):
-        import tomllib
-        data = tomllib.loads((ROOT / "projects" / "tsqr.toml").read_text())
-        e2e = data["project"][0]["e2e"] if isinstance(data["project"], list) else data["project"]["e2e"]
-        self.assertNotIn("BISHOP_DEPLOY_ENV", e2e.get("env", {}))
-        for name, repo in e2e["repos"].items():
-            self.assertNotIn("BISHOP_DEPLOY_ENV", repo.get("env", {}), name)
 
 
 class LimitsConfigTests(unittest.TestCase):

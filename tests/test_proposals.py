@@ -91,18 +91,6 @@ class CommandTest(unittest.TestCase):
                 create.assert_not_called()
 
 
-class TsqrProposalTest(unittest.TestCase):
-    def test_body_names_the_service(self):
-        proposal = load_config(ROOT / "cloud" / "config.toml").projects[0].proposals[0]
-        body = proposals.render_body(proposal, "tsqr-communities", ["TSQR.Communities.slnx"])
-        self.assertIn("project to `tsqr-communities` that", body)
-        self.assertIn("`TSQR.Communities.IntegrationTests`", body)
-        self.assertNotIn("{", body)
-        self.assertTrue(proposals.is_done(
-            proposal, ["tests/TSQR.X.IntegrationTests/TSQR.X.IntegrationTests.csproj"]))
-        self.assertFalse(proposals.is_done(proposal, ["tests/TSQR.X.Tests/TSQR.X.Tests.csproj"]))
-
-
 class NeutralCodeTest(unittest.TestCase):
     def test_the_package_does_not_name_a_project(self):
         found = [

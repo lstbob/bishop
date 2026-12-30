@@ -65,11 +65,6 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.load('executor = "mars"')
 
-    def test_cloud_config_file_loads(self):
-        cfg = load_config(ROOT / "cloud" / "config.toml")
-        self.assertEqual(cfg.executor, "cloud")
-        self.assertEqual(cfg.projects[0].owner, "lstbob")
-
 
 class TaggedRefsTests(unittest.TestCase):
     def refs(self, executor, data, run_state=None):

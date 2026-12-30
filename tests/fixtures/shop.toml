@@ -1,0 +1,39 @@
+[factory]
+workdir = "~/.bishop"
+
+[[project]]
+name = "shop"
+owner = "acme"
+repos = ["shop-api", "shop-ui", "shop-infra", "shop-docs"]
+context_repos = ["shop-infra"]
+
+[[project.gate]]
+name = "build"
+run = ["make build"]
+exclude_repos = ["shop-docs"]
+
+[[project.gate]]
+name = "unit"
+run = ["make test"]
+exclude_repos = ["shop-docs"]
+
+[project.spec]
+dir = "specs"
+
+[project.e2e]
+features_dir = "tests/Shop.{sln_name}.E2E/Features"
+hint = "The e2e project is in tests/Shop.{sln_name}.E2E."
+needs_repos = ["shop-infra"]
+up = ["bash \"$BISHOP_RUN_DIR/shop-infra/up.sh\""]
+api = ["make e2e"]
+timeout_sec = 3000
+env_prefixes = ["BISHOP_", "SHOP_"]
+
+[project.e2e.repos."shop-ui"]
+features_dir = "e2e/features"
+api = []
+ui = ["npx playwright test"]
+env = { E2E_UI = "1" }
+
+[project.e2e.repos."shop-docs"]
+enabled = false

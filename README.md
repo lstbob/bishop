@@ -163,7 +163,7 @@ bishop propose-tests --apply        # open the issues that the project defines i
 
 The repository is also a Claude Code plugin with the skill `/bishop`. Load it with `claude --plugin-dir ~/dev/bishop`. Then type `/bishop greeter#1`.
 
-The skill `/bishop-status` shows the open PRs, and which issues run, are paused, need a person or wait, with the reason. It only reads GitHub, so it also works in a cloud session. Without Claude Code, run `python3 skills/bishop-status/scripts/board.py`.
+The skill `/bishop-status` shows the open PRs, and which issues run, are paused, need a person or wait, with the reason. It only reads GitHub, so it also works in a cloud session. Without Claude Code, run `python3 skills/bishop-status/scripts/board.py --config <file>`.
 
 ### From a phone, with the computer off
 
@@ -270,13 +270,13 @@ Other commands:
 
 ## Notifications
 
-The `[notify]` table in the main config sets who gets a message. `on` lists the events: `failed`, `circuit_open`, `daily_budget`, `done`, `review_needed`, `waiting_limit`, `improve_pr`, `improve_merged`. bishop starts the workflow `.github/workflows/notify.yml` of `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. A `needs_human` stop sends no notification: bishop writes the stop comment on the issue and adds the label `bishop:needs-human`. The stop comment shows the findings of the last review if the review stopped the run, and up to 200 lines of the failed step's output, with the error lines first. On a cloud runner, the next step names the label `bishop:retry` and the workflow input `clean`. `command` is an optional shell hook. It gets `BISHOP_NOTIFY_TITLE`, `BISHOP_NOTIFY_BODY` and the body on stdin. bishop does not send the same event for the same run twice in 24 hours. Run `bishop notify-test` to test the setup. `detail` sets what an alert holds. `minimal` (the default) sends only the event and the issue reference. `full` adds the reason, the links, the run folder and the log tail. bishop masks secrets in each title and body.
+The `[notify]` table in the main config sets who gets a message. `on` lists the events: `failed`, `circuit_open`, `daily_budget`, `done`, `review_needed`, `waiting_limit`, `improve_pr`, `improve_merged`. bishop starts the workflow `.github/workflows/notify.yml` of `github_repo`. Copy that file from this repository into `github_repo`. The workflow opens an issue as `github-actions[bot]` and assigns `assignee`, so GitHub sends an email. A `needs_human` stop sends no notification: bishop writes the stop comment on the issue and adds the label `bishop:needs-human`. The stop comment shows the findings of the last review if the review stopped the run, and up to 200 lines of the failed step's output, with the error lines first. On a cloud runner, the next step names the label `bishop:retry` and the workflow input `clean`. `command` is an optional shell hook. It gets `BISHOP_NOTIFY_TITLE`, `BISHOP_NOTIFY_BODY` and the body on stdin. bishop does not send the same event for the same run twice in 24 hours. Run `bishop notify-test` to test the setup. `detail` sets what an alert holds. `minimal` (the default) sends only the event and the issue reference. `full` adds the reason, the links, the run folder and the log tail. bishop masks secrets in each title and body.
 
 When bishop does not merge a PR (a file matches `review_paths`, or `auto_merge` is off), it sends `review_needed` with the reason, the held files, and the links. bishop opens PRs with your GitHub account, so GitHub itself does not notify you about them. After you merge, the watcher releases (with `auto_release`) and closes the issue. A PR closed without a merge ends the run.
 
 bishop reads the release version from the project files that the project table lists in `version_files` (glob patterns, for example `["src/**/*.csproj"]`). It reads `<Version>` in `.csproj`, `.fsproj` or `.props` files, and `version` in `pyproject.toml` or `package.json`. If the files and the newest `v*` tag show the same version, bishop raises the patch number and commits the change on the release branch. If the files show a higher version, bishop releases that version. If they show a lower version, or the files disagree, bishop stops the release. Without `version_files`, bishop uses the newest `v*` tag. A retry continues the release with the repos that are not released yet.
 
-bishop sends `done` when a run finishes, only if `on` lists `done`. The cloud config lists `done`, so each successful cloud run sends an email. The workflow closes a `done` alert issue at once, so it does not stay open.
+bishop sends `done` when a run finishes, only if `on` lists `done`. Then each successful run sends an email. The workflow closes a `done` alert issue at once, so it does not stay open.
 
 A stop reason is one short line. The full text of the agent goes into a folded `Full text` block in the issue comment and in the alert. Each comment about the state of a run has a **PR** line that links each PR of the run. These comments are the status comment, the stop and failure comments, the comment that lists the shipped PRs, and the follow-up comments. If the run has no PR yet, the line says "none yet" and gives the reason when bishop knows it. The stop and failure comments also link the last CI run. If a run stops before it has a PR, bishop commits the work so far, pushes the branch, and opens a draft PR with the label `bishop:needs-human`. bishop does not push after a secret or size stop, and it scans the work for secrets before the WIP push. Before each push, bishop scans the full branch diff against the base branch for secrets and size.
 
@@ -361,8 +361,8 @@ A loop also stops when a fix makes no progress.
 
 ## Run it in the cloud
 
-The workflow `.github/workflows/bishop-cloud.yml` runs bishop in GitHub Actions, so the local computer can be off. It holds only the triggers and the values of this installation. The work is in the reusable workflow `.github/workflows/watch.yml`.
-The target repositories get no bishop files.
+bishop can run in GitHub Actions, so the local computer can be off. The work is in the reusable workflow `.github/workflows/watch.yml` of this repository. Your configuration is in a separate repository, together with a small workflow `bishop-cloud.yml` that holds the triggers. [tsqr-bishop](https://github.com/lstbob/tsqr-bishop) is an example.
+The target repositories get no bishop files. Do not put the configuration repository into the `repos` list, so that bishop cannot change its own rules.
 
 1. The workflow runs `bishop watch --interval 120 --for 240`. It looks for labeled issues every 2 minutes, for 4 hours.
 2. When a run ends without an error, its last step starts the next run. This chain does not depend on a schedule.
@@ -372,7 +372,7 @@ The target repositories get no bishop files.
 
 To start the chain by hand, start the workflow `bishop-cloud` from the Actions tab or from the GitHub phone app.
 
-With the factory setting `publish_state = true` (set in `cloud/config.toml`), bishop writes one status comment on the issue and edits it after each step. The comment links the PRs of the run and holds the run state, so bishop-monitor can show the steps of a cloud run.
+With the factory setting `publish_state = true`, bishop writes one status comment on the issue and edits it after each step. The comment links the PRs of the run and holds the run state, so bishop-monitor can show the steps of a cloud run.
 
 Add these secrets to the repository that holds the workflow `bishop-cloud.yml`:
 
@@ -380,7 +380,7 @@ Add these secrets to the repository that holds the workflow `bishop-cloud.yml`:
 2. `BISHOP_PACKAGES_TOKEN`: a personal access token (classic) with only the scope `read:packages`. bishop gives it to the gates and the project `prepare` commands as `GITHUB_PACKAGES_TOKEN`, for `dotnet restore` and the Docker builds. Agents do not get it. bishop does not start when the token has more scopes than `read:packages`.
 3. `CLAUDE_CODE_OAUTH_TOKEN`: the token from `claude setup-token`.
 
-To run bishop from a different repository, put a config and this workflow into that repository. Use the same version in `uses` and in `bishop-ref`. Keep the file name `bishop-cloud.yml`, because bishop-monitor and `/bishop-status` look for it. The caller must set `concurrency`, so that only one watcher works at a time.
+To set up the configuration repository, put a config and this workflow into it. Use the same version in `uses` and in `bishop-ref`. Keep the file name `bishop-cloud.yml`, because bishop-monitor and `/bishop-status` look for it. The caller must set `concurrency`, so that only one watcher works at a time.
 
 ```yaml
 name: bishop-cloud

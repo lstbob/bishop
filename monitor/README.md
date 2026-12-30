@@ -46,7 +46,7 @@ Safety rules:
 - Node 20 and npm
 - Python 3.11 or later
 - The GitHub CLI (`gh`), logged in (`gh auth status` shows your account)
-- A bishop config at `~/.config/bishop/config.toml`. The server reads the bishop work folder (`[factory] workdir`, default `~/.bishop`), the project repos, and the usage limits from it. Without the config, the GitHub section and the controls do not work. The server reads the repository of the cloud workflow from `[improve] harness_repo`, then `[notify] github_repo`; set `BISHOP_CLOUD_REPO=OWNER/REPO` to override it.
+- A bishop config at `~/.config/bishop/config.toml`. The server reads the bishop work folder (`[factory] workdir`, default `~/.bishop`), the project repos, and the usage limits from it. Without the config, the GitHub section and the controls do not work. The server reads the repository of the cloud workflow from `[notify] github_repo`, then `[improve] harness_repo`; set `BISHOP_CLOUD_REPO=OWNER/REPO` to override it.
 
 ## Run it locally
 

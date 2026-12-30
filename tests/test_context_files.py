@@ -1,17 +1,15 @@
 import subprocess
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from bishop import gitops
-from bishop.config import load_config, split_context_file
+from bishop.config import load_config
 from bishop.graph import Stop
 from bishop.stages import workspace
 
-ROOT = Path(__file__).resolve().parent.parent
 
 
 def git(*args: str, cwd: Path) -> None:
@@ -98,11 +96,6 @@ class ContextFileConfigTest(unittest.TestCase):
         for entry in ("other:CLAUDE.md", "sdlc:../CLAUDE.md", "sdlc:/etc/passwd"):
             with self.subTest(entry=entry), self.assertRaises(ValueError):
                 self.load(entry)
-
-    def test_tsqr_reads_its_rules_from_a_context_repo(self):
-        project = tomllib.loads((ROOT / "projects" / "tsqr.toml").read_text())["project"][0]
-        for entry in project["context_files"]:
-            self.assertIn(split_context_file(entry)[0], project["context_repos"])
 
 
 if __name__ == "__main__":
