@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
@@ -128,6 +129,14 @@ class Gate:
 
 
 @dataclass
+class Proposal:
+    title: str
+    body: str
+    done_glob: str
+    search: str = ""
+
+
+@dataclass
 class TestProof:
     mode: str = "require"
     gate: str = "unit"
@@ -211,6 +220,7 @@ class Project:
     prepare: list[str] = field(default_factory=list)
     review_defaults: bool = True
     version_files: list[str] = field(default_factory=list)
+    proposals: list[Proposal] = field(default_factory=list)
 
 
 @dataclass
@@ -281,14 +291,18 @@ class Config:
 def solution_name(root: Path | None) -> str:
     if root is None or not root.is_dir():
         return ""
-    found = sorted(p for pattern in ("*.sln", "*.slnx") for p in root.glob(pattern))
+    return solution_stem(p.name for p in root.iterdir())
+
+
+def solution_stem(names: Iterable[str]) -> str:
+    found = sorted(n for n in names if n.endswith((".sln", ".slnx")))
     if not found:
         return ""
-    stem = found[0].stem
+    stem = Path(found[0]).stem
     return stem.split(".", 1)[1] if "." in stem else stem
 
 
-def _expand(text: str, repo: str, sln: str, have_root: bool) -> str:
+def expand(text: str, repo: str, sln: str, have_root: bool = True) -> str:
     text = text.replace("{repo}", repo)
     return text.replace("{sln_name}", sln) if have_root else text
 
@@ -304,9 +318,9 @@ def e2e_for(project: Project, repo: str, root: Path | None = None) -> E2ECfg:
     sln = solution_name(root)
     have_root = root is not None
     for key in ("features_dir", "hint"):
-        merged[key] = _expand(merged[key], repo, sln, have_root)
+        merged[key] = expand(merged[key], repo, sln, have_root)
     for key in ("up", "down", "logs", "api", "ui"):
-        merged[key] = [_expand(c, repo, sln, have_root) for c in merged[key]]
+        merged[key] = [expand(c, repo, sln, have_root) for c in merged[key]]
     return E2ECfg(**merged)
 
 
@@ -333,7 +347,7 @@ FACTORY_KEYS = {
 EXECUTORS = ("any", "local", "cloud")
 PROJECT_KEYS = {
     "name", "owner", "repos", "context_repos", "context_files", "default_branch",
-    "skip_title_prefixes", "forbidden_added_patterns", "gate", "gates", "test_proof", "board",
+    "skip_title_prefixes", "forbidden_added_patterns", "gate", "gates", "proposal", "test_proof", "board",
     "skip_labels", "max_story_points", "max_diff_lines", "max_file_mb", "preset_extend", "spec", "e2e", "graph",
     "branching", "develop_branch", "test_support_globs", "review_paths", "no_checks_repos", "prepare",
     "review_defaults", "version_files",
@@ -404,6 +418,15 @@ def _parse_gate(data: dict) -> Gate:
     return gate
 
 
+def _parse_proposal(data: dict) -> Proposal:
+    missing = [key for key in ("title", "body", "done_glob") if not data.get(key)]
+    if missing:
+        raise ValueError(f"project.proposal: {', '.join(missing)} must be set")
+    proposal = _fill("project.proposal", Proposal, dict(data))
+    proposal.search = proposal.search or proposal.title
+    return proposal
+
+
 def _check_patterns(patterns: list[str]) -> None:
     for pattern in patterns:
         try:
@@ -465,6 +488,7 @@ def _parse_project(data: dict, base: Path) -> Project:
         e2e=_parse_e2e(dict(data.get("e2e", {}))),
         graph=graph,
         test_proof=test_proof,
+        proposals=[_parse_proposal(p) for p in data.get("proposal", [])],
         project_dir=base,
     )
 
