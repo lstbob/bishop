@@ -469,6 +469,7 @@ Triage skips an issue when an open pull request already closes it (`Fixes #N`, `
 | `bishop:spec-approved` | A human approved the spec. The run continues. |
 | `bishop:local` | Run this issue only on the local bishop watcher. |
 | `bishop:retry` | Run a failed or stopped issue again from its last step. bishop removes the label. |
+| `bishop:push-approved` | Approve the push of the files that bishop held, and continue the run. The label `bishop:retry` is not necessary. bishop removes the label. |
 | `bishop:improve` | bishop opened this issue or PR to stop a repeated failure. A person merges it. |
 
 ## Decision log

@@ -836,32 +836,40 @@ class Factory:
         return True, f"{ref} is queued again from the {checkpoint} stage ({st.node or 'start'} step)"
 
     def _retry_by_label(self) -> None:
-        for label, approve in ((RETRY_LABEL, False), (mergegate.PUSH_APPROVED_LABEL, True)):
-            for project in self.cfg.projects:
-                for repo in project.repos:
-                    try:
-                        numbers = [number for number, _title in gh.list_labeled(project.owner, repo, label)]
-                        local = self._local_numbers(project.owner, repo) if numbers else set()
-                    except Exception as exc:
-                        self._log_plain(f"[{repo}] list failed: {exc}")
+        for project in self.cfg.projects:
+            for repo in project.repos:
+                try:
+                    retries, approvals = (
+                        {number for number, _title in gh.list_labeled(project.owner, repo, label)}
+                        for label in (RETRY_LABEL, mergegate.PUSH_APPROVED_LABEL)
+                    )
+                    local = self._local_numbers(project.owner, repo) if retries | approvals else set()
+                except Exception as exc:
+                    self._log_plain(f"[{repo}] list failed: {exc}")
+                    continue
+                for number in sorted(retries | approvals):
+                    if not self._runs_here(number, local):
                         continue
-                    for number in numbers:
-                        if not self._runs_here(number, local):
-                            continue
-                        if not self._label_trusted((project.owner, repo, number), label):
-                            continue
-                        ok, text = self.resume(project.owner, repo, number, approve_push=approve)
-                        self._log_plain(f"retry by the label {label}: {text}")
-                        try:
-                            gh.edit_labels(project.owner, repo, number, [], [label])
-                            if not ok:
-                                gh.comment(
-                                    project.owner, repo, number,
-                                    f"**bishop did not retry:** {text}. To start a new run, add the label "
-                                    f"`{self.cfg.trigger_label}`.",
-                                )
-                        except Exception as exc:
-                            self._log_plain(f"[{repo}#{number}] retry label or comment failed: {exc}")
+                    ref = (project.owner, repo, number)
+                    approve = number in approvals and self._label_trusted(ref, mergegate.PUSH_APPROVED_LABEL)
+                    retry = number in retries and self._label_trusted(ref, RETRY_LABEL)
+                    labels = [label for label, trusted in (
+                        (mergegate.PUSH_APPROVED_LABEL, approve), (RETRY_LABEL, retry),
+                    ) if trusted]
+                    if not labels:
+                        continue
+                    ok, text = self.resume(*ref, approve_push=approve)
+                    self._log_plain(f"retry by the label {' and '.join(labels)}: {text}")
+                    try:
+                        gh.edit_labels(*ref, [], labels)
+                        if not ok:
+                            gh.comment(
+                                *ref,
+                                f"**bishop did not retry:** {text}. To start a new run, add the label "
+                                f"`{self.cfg.trigger_label}`.",
+                            )
+                    except Exception as exc:
+                        self._log_plain(f"[{repo}#{number}] retry label or comment failed: {exc}")
 
     def _mark_paused_items(self, gate: usage.Gate) -> None:
         notified = set(usage.read_pause(self.cfg.workdir).get("notified_refs", []))
