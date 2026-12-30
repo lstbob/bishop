@@ -1,0 +1,64 @@
+name: Tag release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    if: >-
+      github.event.pull_request.merged == true
+      && (startsWith(github.event.pull_request.head.ref, 'release/')
+      || startsWith(github.event.pull_request.head.ref, 'hotfix/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Tag the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+          # bishop pushes its own tag after the merge and fails if the tag exists already
+          WAIT_SECONDS: 120
+        run: |
+          version="${BRANCH#*/}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The branch $BRANCH does not end with a version X.Y.Z."
+            exit 1
+          fi
+          tag="v$version"
+
+          tagged_commit() {
+            local found
+            found="$(gh api "repos/$REPO/git/matching-refs/tags/$tag" \
+              --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.type + \" \" + .object.sha")" || return 1
+            if [[ "$found" == "tag "* ]]; then
+              gh api "repos/$REPO/git/tags/${found#tag }" --jq .object.sha
+            else
+              echo "${found#commit }"
+            fi
+          }
+
+          deadline=$((SECONDS + WAIT_SECONDS))
+          current="$(tagged_commit)"
+          while [[ -z "$current" ]] && ((SECONDS < deadline)); do
+            sleep 10
+            current="$(tagged_commit)"
+          done
+
+          if [[ -z "$current" ]]; then
+            gh api "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$COMMIT" --silent
+            echo "Created $tag on $COMMIT."
+          elif [[ "$current" == "$COMMIT" ]]; then
+            echo "$tag is already on $COMMIT."
+          else
+            echo "::error::$tag is on $current and not on the release commit $COMMIT."
+            exit 1
+          fi
