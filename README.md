@@ -443,12 +443,14 @@ Limits of the cloud watcher:
 
 ### Move the watcher to another repository
 
-The work folder holds the run state of each issue. Move it with the workflow `export-state` of this repository, so that no run starts again from the start.
+The work folder is a cache of the repository that runs the watcher. A cache does not move to another repository, so the new watcher starts with an empty work folder.
 
 1. Disable the workflow `bishop-cloud.yml` in the old repository. Wait until its active run ends.
-2. In the old repository, run the workflow `export-state`. It uploads the work folder as the artifact `bishop-state` (kept 7 days).
-3. In the new repository, run an import workflow. It downloads that artifact from the old run and saves it as a cache with a key that starts with `bishop-state-`. `lstbob/tsqr-bishop` has one (`import-state.yml`).
-4. Start `bishop-cloud.yml` in the new repository. Make sure only one watcher is active.
+2. Start `bishop-cloud.yml` in the new repository. Make sure only one watcher is active.
+3. Open issues with the `bishop` label start again from the start.
+4. For a run that waits for a person to merge, merge the PR and make the release by hand.
+
+Do not upload the work folder as an artifact of a public repository. Anybody who is signed in to GitHub can download it.
 
 ## Trusted issues
 
