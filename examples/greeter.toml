@@ -1,0 +1,26 @@
+# detected: node
+[[project]]
+name = "greeter"
+owner = "acme"
+repos = ["greeter"]
+gates = "auto"
+
+[project.spec]
+dir = "specs"
+commit = true
+approve = false
+
+[project.test_proof]
+test_globs = ["test/**", "tests/**", "**/*.test.[jt]s*", "**/*.test.[cm][jt]s", "**/*.spec.[jt]s*", "**/*.spec.[cm][jt]s", "**/__tests__/**"]
+
+# [project.e2e]
+# repo = ""                         # "" = the e2e suite is in the issue repository; else a repo of this project
+# features_dir = "e2e/features"     # relative to the e2e repo root
+# hint = "Gherkin features; step definitions are next to them."   # shown to agents
+# needs_repos = []                  # extra detached worktrees the stack needs ("*" = all project repos)
+# up = []                           # commands that start the system under test
+# down = []                         # always run after the e2e gates, even on failure
+# api = []                          # runs the @api scenarios
+# ui = []                           # runs the @ui scenarios
+# timeout_sec = 2400
+# env = {}

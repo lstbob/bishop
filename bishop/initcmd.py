@@ -1,6 +1,10 @@
 """Rendering for `bishop init`."""
 from __future__ import annotations
 
+import json
+
+from bishop import detect
+
 E2E_BLOCK = '''[project.e2e]
 repo = ""                         # "" = the e2e suite is in the issue repository; else a repo of this project
 features_dir = "e2e/features"     # relative to the e2e repo root
@@ -29,6 +33,9 @@ def render_project_toml(name: str, owner: str, repos: list[str], stacks: list[st
         'dir = "specs"',
         "commit = true",
         "approve = false",
+        "",
+        "[project.test_proof]",
+        f"test_globs = {json.dumps(detect.test_globs(stacks))}",
         "",
         commented,
         "",

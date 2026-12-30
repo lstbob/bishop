@@ -1,10 +1,12 @@
 import json
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
-from bishop.detect import detect, node_pm, preset_gates
+from bishop.detect import TEST_GLOBS, detect, node_pm, preset_gates
+from bishop.globs import any_match
 from bishop.initcmd import render_project_toml
 
 
@@ -81,6 +83,24 @@ class DetectTest(unittest.TestCase):
         self.assertIn('repos = ["api", "ui"]', text)
         self.assertIn("# [project.e2e]", text)
         self.assertIn("[project.spec]", text)
+
+    def test_init_knows_the_test_files_of_each_language(self):
+        cases = {
+            "dotnet": ["src/App/GreeterTests.cs"],
+            "node": ["src/a.test.js", "a.spec.tsx", "src/a.test.mjs", "src/__tests__/a.js", "test/a.js"],
+            "python": ["test_a.py", "app/a_test.py", "tests/a.py", "app/conftest.py"],
+            "go": ["a_test.go", "pkg/a_test.go", "pkg/testdata/a.json"],
+            "rust": ["tests/a.rs", "crates/a/tests/b.rs"],
+            "maven": ["src/test/java/ATest.java", "app/src/test/java/ATest.java"],
+            "gradle": ["src/test/kotlin/ATest.kt"],
+        }
+        code = ["src/a.js", "app/latest.py", "main.go", "src/main/java/A.java", "src/lib.rs", "src/App/A.cs"]
+        self.assertEqual(set(cases), set(TEST_GLOBS))
+        for stack, paths in cases.items():
+            project = tomllib.loads(render_project_toml("demo", "acme", ["api"], [stack]))["project"][0]
+            globs = project["test_proof"]["test_globs"]
+            self.assertEqual([p for p in paths if not any_match(p, globs)], [], stack)
+            self.assertEqual([p for p in code if any_match(p, globs)], [], stack)
 
     def test_dotnet_gate_stops_without_solution(self):
         with tempfile.TemporaryDirectory() as d:

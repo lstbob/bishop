@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class PromptValuesTest(unittest.TestCase):
     def test_all_prompts_render_with_real_values(self):
-        cfg = load_config(ROOT / "bishop.example.toml")
+        cfg = load_config(ROOT / "cloud" / "config.toml")
         project = cfg.projects[0]
         with tempfile.TemporaryDirectory() as d:
             st = RunState("lstbob", "tsqr-communities", 5)
@@ -36,7 +36,7 @@ class PromptValuesTest(unittest.TestCase):
 
 class E2EConfigTest(unittest.TestCase):
     def test_gates_synthesised(self):
-        cfg = load_config(ROOT / "bishop.example.toml")
+        cfg = load_config(ROOT / "cloud" / "config.toml")
         project = cfg.projects[0]
         names = [g.name for g in cfg.gates_for(project, "tsqr-communities")]
         self.assertEqual(names, ["format", "build", "unit", "integration", "deps", "e2e-api"])
