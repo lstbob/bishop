@@ -361,7 +361,9 @@ A loop also stops when a fix makes no progress.
 
 ## Run it in the cloud
 
-The workflow `.github/workflows/bishop-cloud.yml` runs bishop in GitHub Actions, so the local computer can be off. It holds only the triggers and the values of this installation. The work is in the reusable workflow `.github/workflows/watch.yml`.
+This repository holds only the tool. The reusable workflow `.github/workflows/watch.yml` runs bishop in GitHub Actions, so the local computer can be off.
+A project keeps its config and its workflow `bishop-cloud.yml` in its own repository. That workflow holds the triggers and the values of the installation.
+The TSQR installation is [`lstbob/tsqr-bishop`](https://github.com/lstbob/tsqr-bishop). That repository is not in the `repos` of the project, so bishop cannot change its own rules.
 The target repositories get no bishop files.
 
 1. The workflow runs `bishop watch --interval 120 --for 240`. It looks for labeled issues every 2 minutes, for 4 hours.
@@ -372,15 +374,15 @@ The target repositories get no bishop files.
 
 To start the chain by hand, start the workflow `bishop-cloud` from the Actions tab or from the GitHub phone app.
 
-With the factory setting `publish_state = true` (set in `cloud/config.toml`), bishop writes one status comment on the issue and edits it after each step. The comment links the PRs of the run and holds the run state, so bishop-monitor can show the steps of a cloud run.
+With the factory setting `publish_state = true` (set in the config of the watcher repository), bishop writes one status comment on the issue and edits it after each step. The comment links the PRs of the run and holds the run state, so bishop-monitor can show the steps of a cloud run.
 
-Add these secrets to the repository that holds the workflow `bishop-cloud.yml`:
+Add these secrets to the repository that holds the workflow `bishop-cloud.yml`. This is the repository of the caller workflow, not this repository:
 
 1. `BISHOP_GH_TOKEN`: a token with repo and workflow scopes on the target repositories. bishop uses it for git, PRs and labels. Agents and gates do not get it.
 2. `BISHOP_PACKAGES_TOKEN`: a personal access token (classic) with only the scope `read:packages`. bishop gives it to the gates and the project `prepare` commands as `GITHUB_PACKAGES_TOKEN`, for `dotnet restore` and the Docker builds. Agents do not get it. bishop does not start when the token has more scopes than `read:packages`.
 3. `CLAUDE_CODE_OAUTH_TOKEN`: the token from `claude setup-token`.
 
-To run bishop from a different repository, put a config and this workflow into that repository. Use the same version in `uses` and in `bishop-ref`. Keep the file name `bishop-cloud.yml`, because bishop-monitor and `/bishop-status` look for it. The caller must set `concurrency`, so that only one watcher works at a time.
+To run bishop, put a config and this caller workflow into your repository. Use the same version in `uses` and in `bishop-ref`. Keep the file name `bishop-cloud.yml`, because bishop-monitor and `/bishop-status` look for it. The caller must set `concurrency`, so that only one watcher works at a time.
 
 ```yaml
 name: bishop-cloud
@@ -438,6 +440,15 @@ Limits of the cloud watcher:
 3. A run uses the code that it started with. To use a new bishop version at once, cancel the active run and start the workflow by hand.
 4. The cloud watcher measures the Claude usage with its own token. Its numbers can be different from the numbers of a local watcher.
 5. GitHub can delay or drop scheduled runs. The chain does not depend on the schedule.
+
+### Move the watcher to another repository
+
+The work folder holds the run state of each issue. Move it with the workflow `export-state` of this repository, so that no run starts again from the start.
+
+1. Disable the workflow `bishop-cloud.yml` in the old repository. Wait until its active run ends.
+2. In the old repository, run the workflow `export-state`. It uploads the work folder as the artifact `bishop-state` (kept 7 days).
+3. In the new repository, run an import workflow. It downloads that artifact from the old run and saves it as a cache with a key that starts with `bishop-state-`. `lstbob/tsqr-bishop` has one (`import-state.yml`).
+4. Start `bishop-cloud.yml` in the new repository. Make sure only one watcher is active.
 
 ## Trusted issues
 

@@ -56,6 +56,17 @@ test('readConfig caches a config with includes until an include changes', async 
   assert.deepEqual(c.repos, ['o/b']);
 });
 
+test('readConfig takes the watcher repository from notify.github_repo', async () => {
+  const dir = await tmp();
+  const file = path.join(dir, 'config.toml');
+  await writeFile(file, '[notify]\ngithub_repo = "o/config"\n[improve]\nharness_repo = "o/tool"\n');
+  assert.equal((await readConfig(file)).cloudRepo, 'o/config');
+  await writeFile(file, '[improve]\nharness_repo = "o/tool"\n');
+  const later = new Date(Date.now() + 5000);
+  await utimes(file, later, later);
+  assert.equal((await readConfig(file)).cloudRepo, 'o/tool');
+});
+
 test('readConfig reports invalid TOML', async () => {
   const dir = await tmp();
   const file = path.join(dir, 'bad.toml');

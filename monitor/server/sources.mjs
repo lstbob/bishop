@@ -81,7 +81,7 @@ export async function readConfig(file = CONFIG_PATH) {
   const value = {
     workdir: expand(main.factory?.workdir ?? '~/.bishop'),
     triggerLabel: main.factory?.trigger_label ?? 'bishop',
-    cloudRepo: process.env.BISHOP_CLOUD_REPO || main.improve?.harness_repo || main.notify?.github_repo || null,
+    cloudRepo: process.env.BISHOP_CLOUD_REPO || main.notify?.github_repo || main.improve?.harness_repo || null,
     cloudWorkflow: 'bishop-cloud.yml',
     repos: [...repos],
     thresholds: {

@@ -1,20 +1,9 @@
-import importlib.util
 import unittest
-from pathlib import Path
 
 from bishop import review
 from bishop.config import TestProof
 from bishop.gates import run_id
 from bishop.globs import classify, glob_match
-
-ROOT = Path(__file__).resolve().parent.parent
-
-
-def load_smoke():
-    spec = importlib.util.spec_from_file_location("e2e_smoke", ROOT / "projects" / "tsqr" / "e2e_smoke.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 class GlobTest(unittest.TestCase):
@@ -62,35 +51,6 @@ class GatesTableTest(unittest.TestCase):
 
     def test_empty(self):
         self.assertIn("No gates for this repo.", review.render_gates_table([]))
-
-
-class SmokeTest(unittest.TestCase):
-    def test_build_checks(self):
-        smoke = load_smoke()
-        extra = [
-            {"method": "GET", "path": "/api/x", "auth": True, "body": "", "expect_status": 204, "why": "x works"},
-            {"method": "POST", "path": "/api/y", "auth": False, "body": "{}", "expect_status": 201, "why": ""},
-        ]
-        checks = smoke.build_checks(extra)
-        self.assertEqual([c["name"] for c in checks[:3]], ["gateway health", "support health", "login"])
-        self.assertEqual(len(checks), 8)
-        self.assertEqual(checks[6]["name"], "x works")
-        self.assertEqual(checks[6]["expect"], 204)
-        self.assertTrue(checks[6]["auth"])
-        self.assertEqual(checks[7]["name"], "POST /api/y")
-        self.assertTrue(checks[0]["retry"])
-        self.assertFalse(checks[3]["retry"])
-
-    def test_format(self):
-        smoke = load_smoke()
-        self.assertEqual(
-            smoke.format_result(True, 200, "GET", "/a", "n"), "PASS  200  GET /a  — n"
-        )
-        self.assertEqual(smoke.summary_line(5, 6), "e2e: 5/6 checks passed")
-        check = {"expect": None, "max_status": 500}
-        self.assertTrue(smoke.is_ok(check, 404))
-        self.assertFalse(smoke.is_ok(check, 0))
-        self.assertFalse(smoke.is_ok(check, 503))
 
 
 if __name__ == "__main__":

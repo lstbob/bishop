@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -240,12 +241,15 @@ def render(data: dict, now: datetime) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=ROOT / "cloud" / "config.toml")
+    parser.add_argument("--config", type=Path, default=os.environ.get("BISHOP_CONFIG") or None)
     parser.add_argument("--cloud-repo", help="OWNER/REPO that holds the cloud workflow")
     args = parser.parse_args(argv)
+    if args.config is None:
+        print("board: give --config <file> or set BISHOP_CONFIG", file=sys.stderr)
+        return 2
     cfg = load_config(args.config)
     repos = [(p.owner, r) for p in cfg.projects for r in p.repos]
-    cloud_repo = args.cloud_repo or cfg.improve.harness_repo or "lstbob/bishop"
+    cloud_repo = args.cloud_repo or cfg.notify.github_repo or cfg.improve.harness_repo or "lstbob/bishop"
     harness = tuple(cloud_repo.split("/"))
     if harness not in repos:
         repos.append(harness)
