@@ -182,7 +182,7 @@ Do not add the label `bishop:local`. An issue with this label runs only on the l
 
 Copy `contrib/bishop-watch.service` to `~/.config/systemd/user/`. Then run `systemctl --user enable --now bishop-watch`.
 
-A service does not read the shell profile. If a Dockerfile restores packages from GitHub Packages, put a token in `~/.config/tsqr/packages.token` (mode 600). The unit reads it into `GITHUB_PACKAGES_TOKEN` when it starts. The unit file does not hold the token. Give the token only the scope `read:packages`, because agents and gates can read it. `bishop doctor` reports a token with more scopes.
+A service does not read the shell profile. If a Dockerfile restores packages from GitHub Packages, put a token in `~/.config/bishop/packages.token` (mode 600). The unit also reads the older path `~/.config/tsqr/packages.token` if the first file does not exist. The unit reads it into `GITHUB_PACKAGES_TOKEN` when it starts. The unit file does not hold the token. Give the token only the scope `read:packages`, because agents and gates can read it. `bishop doctor` reports a token with more scopes.
 
 To run the dashboard as a service too, copy `contrib/bishop-monitor.service` to `~/.config/systemd/user/`. Then run `systemctl --user enable --now bishop-monitor`. See `monitor/README.md`.
 
@@ -363,7 +363,7 @@ A loop also stops when a fix makes no progress.
 
 ## Run it in the cloud
 
-The workflow `.github/workflows/bishop-cloud.yml` runs bishop in GitHub Actions, so the local computer can be off.
+The workflow `.github/workflows/bishop-cloud.yml` runs bishop in GitHub Actions, so the local computer can be off. It holds only the triggers and the values of this installation. The work is in the reusable workflow `.github/workflows/watch.yml`.
 The target repositories get no bishop files.
 
 1. The workflow runs `bishop watch --interval 120 --for 240`. It looks for labeled issues every 2 minutes, for 4 hours.
@@ -376,11 +376,48 @@ To start the chain by hand, start the workflow `bishop-cloud` from the Actions t
 
 With the factory setting `publish_state = true` (set in `cloud/config.toml`), bishop writes one status comment on the issue and edits it after each step. The comment links the PRs of the run and holds the run state, so bishop-monitor can show the steps of a cloud run.
 
-Add these secrets to the `lstbob/bishop` repository:
+Add these secrets to the repository that holds the workflow `bishop-cloud.yml`:
 
 1. `BISHOP_GH_TOKEN`: a token with repo and workflow scopes on the target repositories. bishop uses it for git, PRs and labels. Agents and gates do not get it.
 2. `BISHOP_PACKAGES_TOKEN`: a personal access token (classic) with only the scope `read:packages`. bishop gives it to the gates and the project `prepare` commands as `GITHUB_PACKAGES_TOKEN`, for `dotnet restore` and the Docker builds. Agents do not get it. bishop does not start when the token has more scopes than `read:packages`.
 3. `CLAUDE_CODE_OAUTH_TOKEN`: the token from `claude setup-token`.
+
+To run bishop from a different repository, put a config and this workflow into that repository. Use the same version in `uses` and in `bishop-ref`. Keep the file name `bishop-cloud.yml`, because bishop-monitor and `/bishop-status` look for it. The caller must set `concurrency`, so that only one watcher works at a time.
+
+```yaml
+name: bishop-cloud
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+concurrency:
+  group: bishop-cloud
+jobs:
+  watch:
+    uses: lstbob/bishop/.github/workflows/watch.yml@<version tag>
+    permissions:
+      contents: read
+      actions: write
+    with:
+      config: bishop.toml
+      bishop-ref: <version tag>
+      git-name: your-login
+      git-email: your-login@users.noreply.github.com
+    secrets:
+      BISHOP_GH_TOKEN: ${{ secrets.BISHOP_GH_TOKEN }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+| Input | Default | Meaning |
+|---|---|---|
+| `config` | required | Path of the config in the calling repository |
+| `bishop-ref` | required | Tag, branch or commit of bishop |
+| `bishop-repository` | `lstbob/bishop` | Repository that holds the code of bishop |
+| `git-name`, `git-email` | required | Author of the commits |
+| `node-version` | `22` | Node version for Claude Code and the gates |
+| `dotnet-version` | empty | .NET SDK version. Empty installs no .NET SDK |
+| `reset-circuit` | `false` | Deletes the circuit-open file before the run |
+| `clean` | empty | Issues to start again from the start |
 
 The factory setting `executor` decides which watcher runs an issue:
 
@@ -392,7 +429,7 @@ The factory setting `executor` decides which watcher runs an issue:
 
 With `cloud` or `local`, a watcher skips an issue in progress, paused or in spec review when it has no run state for it. Another watcher owns that run.
 
-An open circuit stops the chain. To reset the circuit, start the workflow by hand with `reset_circuit` set. To start an issue again from the start, start the workflow by hand and put its reference in `clean`, for example `lstbob/tsqr-autheo#73`. The job deletes the run folder of the issue, removes the stop labels and adds the label `bishop` again before the watcher starts. Use it when a retry would repeat the same stop.
+An open circuit stops the chain. To reset the circuit, start the workflow by hand with `reset_circuit` set. To start an issue again from the start, start the workflow by hand and put its reference in `clean`, for example `OWNER/REPO#12`. The job deletes the run folder of the issue, removes the stop labels and adds the label `bishop` again before the watcher starts. Use it when a retry would repeat the same stop.
 
 Warning: the agents run commands on the runner. Use a token with the smallest scope that works.
 
