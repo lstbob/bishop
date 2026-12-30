@@ -1,0 +1,43 @@
+[[project]]
+name = "shop"
+owner = "acme"
+repos = ["shop-ui", "shop-orders", "shop-catalog", "shop-docs", "shop-deploy"]
+branching = "gitflow"
+
+[[project.gate]]
+name = "build"
+run = ["dotnet build --nologo -v q"]
+exclude_repos = ["shop-docs", "shop-deploy", "shop-ui"]
+
+[[project.gate]]
+name = "build"
+run = ["npm ci --no-audit --no-fund", "npm run build"]
+repos = ["shop-ui"]
+
+[project.e2e]
+repo = ""
+features_dir = "tests/Shop.{sln_name}.E2E/Features"
+feature_tag = "@e2e"
+hint = "Reqnroll (Gherkin) e2e project in this repo at tests/Shop.{sln_name}.E2E."
+needs_repos = ["shop-deploy", "shop-orders", "shop-catalog", "shop-ui"]
+up = ["bash \"$BISHOP_RUN_DIR/shop-deploy/e2e/stack-up.sh\""]
+down = ["bash \"$BISHOP_RUN_DIR/shop-deploy/e2e/stack-down.sh\""]
+logs = ["docker compose -p \"$BISHOP_COMPOSE_PROJECT\" logs --no-color --tail 300"]
+api = ["dotnet test --nologo -v q --filter \"Category=e2e\""]
+ui = []
+timeout_sec = 3000
+env_prefixes = ["BISHOP_", "E2E_", "SHOP_"]
+
+[project.e2e.repos."shop-ui"]
+features_dir = "e2e/features"
+hint = "Playwright with playwright-bdd (Gherkin) in TypeScript in this repo. Base URL from SHOP_UI_URL."
+api = []
+ui = ["npm ci --no-audit --no-fund", "npx bddgen && npx playwright test --grep @ui"]
+env = { E2E_UI = "1" }
+
+[project.e2e.repos."shop-deploy"]
+features_dir = "e2e/features"
+api = ["bash e2e/run-checks.sh"]
+
+[project.e2e.repos."shop-docs"]
+enabled = false

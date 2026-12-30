@@ -8,7 +8,7 @@ description: Show the open pull requests of all bishop repositories and the stat
 This skill only reads. It shows the cloud watcher, the open PRs with their checks, and each issue that runs, is paused, needs a person or waits, with the reason.
 
 Steps:
-1. Run `python3 <this skill folder>/scripts/board.py`. It needs Python 3.11 or newer and a signed-in `gh`. It uses only `gh api` (REST), so it also works in a cloud session. The default configuration is `cloud/config.toml`. Use `--config <file>` for a different one.
+1. Run `python3 <this skill folder>/scripts/board.py`. It needs Python 3.11 or newer and a signed-in `gh`. It uses only `gh api` (REST), so it also works in a cloud session. Give the config with `--config <file>` or with the variable `BISHOP_CONFIG`, for example the `cloud/config.toml` of the repository that runs the watcher.
 2. Show the output to the user. Keep the links and the reasons.
 3. Below the output, list what waits for the user, for example a push approval, a merge or a retry. If nothing waits, say so.
 4. If the output has the section "Not readable", say that the result is not complete.

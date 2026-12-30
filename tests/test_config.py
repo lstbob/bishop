@@ -207,21 +207,6 @@ class ConfigTest(unittest.TestCase):
         cfg = load_config(ROOT / "bishop.example.toml")
         self.assertEqual([(p.name, p.repos) for p in cfg.projects], [("greeter", ["greeter"])])
 
-    def test_tsqr_config(self):
-        cfg = load_config(ROOT / "cloud" / "config.toml")
-        project = cfg.project_for("lstbob", "tsqr-ui")
-        self.assertEqual(len(project.repos), 15)
-        self.assertEqual(project.board.number, 4)
-
-    def test_tsqr_e2e_prepares_the_env_file(self):
-        cfg = load_config(ROOT / "cloud" / "config.toml")
-        e2e = cfg.e2e_for(cfg.projects[0], "tsqr-support")
-        self.assertEqual(len(e2e.up), 2)
-        self.assertIn("ci-prepare.sh", e2e.up[0])
-        self.assertIn("RUNNER_TEMP", e2e.up[0])
-        self.assertTrue(e2e.up[1].endswith('stack-up.sh"'))
-        self.assertEqual(e2e.infra_patterns, ["^stack-up: ", "^ci-prepare: "])
-
     def test_invalid_infra_pattern(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -233,12 +218,6 @@ class ConfigTest(unittest.TestCase):
 
     def test_e2e_env_prefixes_default(self):
         self.assertEqual(E2ECfg().env_prefixes, ["BISHOP_", "E2E_"])
-
-    def test_tsqr_e2e_accepts_tsqr_env_names(self):
-        cfg = load_config(ROOT / "cloud" / "config.toml")
-        for repo in ("tsqr-autheo", "tsqr-ui", "tsqr-deploy"):
-            with self.subTest(repo=repo):
-                self.assertEqual(cfg.e2e_for(cfg.projects[0], repo).env_prefixes, ["BISHOP_", "E2E_", "TSQR_"])
 
     def test_invalid_env_prefix(self):
         bodies = [

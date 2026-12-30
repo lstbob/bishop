@@ -2,7 +2,6 @@ import json
 import os
 import subprocess
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -134,24 +133,6 @@ class DotnetAuditScriptTests(unittest.TestCase):
 
     def test_broken_output_fails(self):
         self.assertNotEqual(self.run_audit("echo 'not json'\n").returncode, 0)
-
-
-class TsqrDepsGateTests(unittest.TestCase):
-    def test_dotnet_deps_gate_matches_the_preset(self):
-        data = tomllib.loads((ROOT / "projects" / "tsqr.toml").read_text())
-        deps = [g for g in data["project"][0]["gate"] if g["name"] == "deps" and "env" in g]
-        self.assertEqual(len(deps), 1)
-        self.assertEqual(deps[0]["run"][0], detect.SLN + detect.DOTNET_AUDIT)
-        self.assertEqual(deps[0]["env"]["BISHOP_AUDIT_PY"], detect.DOTNET_AUDIT_PY)
-
-
-class TsqrIntegrationGateTests(unittest.TestCase):
-    def test_integration_gate_uses_the_init_scripts_of_the_run(self):
-        data = tomllib.loads((ROOT / "projects" / "tsqr.toml").read_text())
-        project = data["project"][0]
-        gate = next(g for g in project["gate"] if g["name"] == "integration")
-        self.assertEqual(gate["env"]["TSQR_DEPLOY_INFRA_DIR"], "{run_dir}/tsqr-deploy/infra")
-        self.assertIn("tsqr-deploy", project["context_repos"])
 
 
 if __name__ == "__main__":
