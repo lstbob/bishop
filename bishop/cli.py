@@ -316,6 +316,9 @@ def cmd_clean(cfg: Config, args: argparse.Namespace) -> int:
 def cmd_propose_tests(cfg: Config, args: argparse.Namespace) -> int:
     wanted = set(args.repo or [])
     for project in cfg.projects:
+        if not project.proposals:
+            print(f"{project.name}: no [[project.proposal]] in the configuration; skipped")
+            continue
         for repo in project.repos:
             if wanted and repo not in wanted:
                 continue
@@ -338,19 +341,19 @@ def _propose_tests_for(cfg: Config, project, repo: str, apply: bool) -> None:
     mirror = gitops.ensure_mirror(cfg.workdir, owner, repo)
     ref = f"origin/{project.default_branch}"
     files = run(["git", "-C", str(mirror), "ls-tree", "-r", "--name-only", ref]).stdout.splitlines()
-    if proposals.has_integration_project(files):
-        print(f"{owner}/{repo}: has an integration test project; skipped")
-        return
-    existing = gh.search_open_issue(owner, repo, proposals.SEARCH_PHRASE)
-    if existing:
-        print(f"{owner}/{repo}: issue #{existing} already open; skipped")
-        return
-    name = proposals.solution_name([f for f in files if "/" not in f], repo)
-    body = proposals.render_body(repo, name)
-    if not apply:
-        print(f"{owner}/{repo}: would create '{proposals.TITLE}' (TSQR.{name}.IntegrationTests)")
-        return
-    print(gh.create_issue(owner, repo, proposals.TITLE, body, [cfg.trigger_label]))
+    for proposal in project.proposals:
+        if proposals.is_done(proposal, files):
+            print(f"{owner}/{repo}: has files that match {proposal.done_glob}; skipped")
+            continue
+        existing = gh.search_open_issue(owner, repo, proposal.search)
+        if existing:
+            print(f"{owner}/{repo}: issue #{existing} already open; skipped")
+            continue
+        if not apply:
+            print(f"{owner}/{repo}: would create '{proposal.title}'")
+            continue
+        body = proposals.render_body(proposal, repo, files)
+        print(gh.create_issue(owner, repo, proposal.title, body, [cfg.trigger_label]))
 
 
 def cmd_spec(cfg: Config, args: argparse.Namespace) -> int:
@@ -515,7 +518,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("clean", help="remove worktrees and run folder")
     p.add_argument("ref", metavar="REF")
     p.add_argument("--requeue", action="store_true", help="add the queue label again after the cleanup")
-    p = sub.add_parser("propose-tests", help="propose integration test issues for .NET repos")
+    p = sub.add_parser("propose-tests", help="open the issues that the project defines in [[project.proposal]]")
     p.add_argument("--repo", action="append", help="limit to this repo (repeatable)")
     p.add_argument("--apply", action="store_true", help="create the issues (default is a dry run)")
     sub.add_parser("doctor", help="check the local setup")

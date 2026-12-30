@@ -2,7 +2,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-from bishop import proposals, review
+from bishop import review
 from bishop.config import TestProof
 from bishop.gates import run_id
 from bishop.globs import classify, glob_match
@@ -62,24 +62,6 @@ class GatesTableTest(unittest.TestCase):
 
     def test_empty(self):
         self.assertIn("No gates for this repo.", review.render_gates_table([]))
-
-
-class ProposalTest(unittest.TestCase):
-    def test_body(self):
-        body = proposals.render_body("tsqr-communities", "Communities")
-        self.assertIn("project to `tsqr-communities` that", body)
-        self.assertIn("`TSQR.Communities.IntegrationTests`", body)
-        self.assertNotIn("<Name>", body)
-        self.assertNotIn("{repo}", body)
-
-    def test_solution_name(self):
-        self.assertEqual(proposals.solution_name(["TSQR.Communities.sln", "x"], "r"), "Communities")
-        self.assertEqual(proposals.solution_name(["README.md"], "tsqr-x"), "tsqr-x")
-
-    def test_has_integration(self):
-        files = ["tests/TSQR.X.IntegrationTests/TSQR.X.IntegrationTests.csproj"]
-        self.assertTrue(proposals.has_integration_project(files))
-        self.assertFalse(proposals.has_integration_project(["tests/TSQR.X.Tests/TSQR.X.Tests.csproj"]))
 
 
 class SmokeTest(unittest.TestCase):

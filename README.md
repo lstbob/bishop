@@ -156,7 +156,7 @@ bishop graph --project tsqr         # print the graph as Mermaid
 bishop status
 bishop cost                         # spent today and in total, from the ledger
 bishop notify-test                  # send one test notification
-bishop propose-tests --apply        # open issues to add integration tests
+bishop propose-tests --apply        # open the issues that the project defines in [[project.proposal]]
 ```
 
 ### In Claude Code
@@ -288,6 +288,17 @@ The `[project.graph]` table changes the graph. The example skips the spec gate a
 [project.graph]
 skip = ["spec_gate"]
 extra = [{ after = "converge", name = "license-check", run = ["..."] }]
+```
+
+A `[[project.proposal]]` table defines an issue that `bishop propose-tests` opens in each repo that has a unit gate. bishop skips a repo that has a file that matches `done_glob`, or an open issue that matches `search` (default: the title). Without `--apply`, bishop only prints what it would create. The body can use `{repo}` and `{sln_name}`. `{sln_name}` is the name of the solution file at the repo root without its first part, or the repo name if there is no solution file.
+
+```toml
+[[project.proposal]]
+title = "Add integration tests"
+done_glob = "tests/integration/**"
+body = """
+Add integration tests to `{repo}`.
+"""
 ```
 
 ## Self-improvement
