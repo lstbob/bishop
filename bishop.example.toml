@@ -1,4 +1,4 @@
-include = ["projects/tsqr.toml"]
+include = ["examples/greeter.toml"]   # write your own file with: bishop init OWNER/REPO --write FILE
 # prepare = ["dotnet restore"]   # in a [[project]] table: commands that run once in each worktree before the agents
 # review_defaults = true
 
@@ -44,8 +44,8 @@ usage_idle_probe_minutes = 30
 
 [notify]
 on = ["failed", "circuit_open", "daily_budget", "usage_warning", "usage_pause", "review_needed"]
-github_repo = "lstbob/bishop"
-assignee = "lstbob"
+# github_repo = "acme/greeter"   # the repository that sends the notifications
+# assignee = "acme"
 detail = "minimal"   # "full" puts the reason, links and log tail in the alert
 
 [agent]

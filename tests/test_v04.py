@@ -246,7 +246,7 @@ class BranchingTests(unittest.TestCase):
 
 class E2ETests(unittest.TestCase):
     def proj(self):
-        cfg = load_config(ROOT / "bishop.example.toml")
+        cfg = load_config(ROOT / "cloud" / "config.toml")
         return cfg, cfg.projects[0]
 
     def test_e2e_for_merge(self):
@@ -433,7 +433,7 @@ class NotifyTests(unittest.TestCase):
             self.assertEqual(kwargs["env"]["BISHOP_NOTIFY_BODY"], "Body")
 
     def test_config_notify(self):
-        cfg = load_config(ROOT / "bishop.example.toml")
+        cfg = load_config(ROOT / "cloud" / "config.toml")
         self.assertEqual((cfg.notify.github_repo, cfg.notify.assignee), ("lstbob/bishop", "lstbob"))
 
     def test_notify_on_stop(self):
