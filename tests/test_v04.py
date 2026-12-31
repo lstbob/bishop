@@ -326,8 +326,8 @@ class SecurityTests(unittest.TestCase):
         st, label = self.run_node([major])
         self.assertEqual((label, st.findings_kind), ("findings", "security"))
         self.assertIn("bishop security review", st.pending_comments[0])
-        _, label = self.run_node([{**major, "severity": "major"}], rounds=1)
-        self.assertEqual(label, "ok")
+        with self.assertRaisesRegex(Stop, "1 finding is still open"):
+            self.run_node([major], rounds=1)
         with self.assertRaisesRegex(Stop, "security review"):
             self.run_node([{**major, "severity": "blocker"}], rounds=1)
         _, label = self.run_node([])

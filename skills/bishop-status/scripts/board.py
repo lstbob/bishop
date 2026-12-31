@@ -25,6 +25,7 @@ STATE_RE = re.compile(r"<!-- bishop:state (.*?) -->", re.S)
 PAUSED_RE = re.compile(r"\*\*bishop paused:\*\*\s*(.+)")
 APPROVALS = {
     "bishop:push-approved": "the push is approved",
+    "bishop:findings-accepted": "the open review findings are accepted",
     "bishop:retry": "marked to continue",
     "bishop:approve": "the usage limit is overridden",
 }

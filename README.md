@@ -116,7 +116,7 @@ Before the spec, one small call on `haiku` (`[models] rate`) rates the issue as 
 
 Change the tiers in `[models.tiers.*]`. Use `--complexity` to force a tier.
 
-Review round 2 and later runs on `[models] rereview` (default `sonnet`) and reads only the changes after the previous round. Set `rereview = ""` to use the tier model for all rounds.
+Review round 2 and later runs on `[models] rereview` (default `sonnet`) and reads only the changes after the previous round. Set `rereview = ""` to use the tier model for all rounds. If a finding of `fix_severities` is open after the last round, bishop stops with `bishop:needs-human`. The security review does the same, and it always counts `blocker` and `major`.
 
 The table `[agent.efforts]` sets the effort for each role. The defaults are `high` for spec, review and security, `medium` for tests, implement and fix, and `low` for rate. All other roles use `[agent] effort`.
 
@@ -483,6 +483,7 @@ Triage skips an issue when an open pull request already closes it (`Fixes #N`, `
 | `bishop:local` | Run this issue only on the local bishop watcher. |
 | `bishop:retry` | Run a failed or stopped issue again from its last step. bishop removes the label. |
 | `bishop:push-approved` | Approve the push of the files that bishop held, and continue the run. The label `bishop:retry` is not necessary. bishop removes the label. |
+| `bishop:findings-accepted` | Accept the review findings that are open after the last round, and continue the run. It applies only to the commits that bishop reviewed. The label `bishop:retry` is not necessary. bishop removes the label. |
 | `bishop:improve` | bishop opened this issue or PR to stop a repeated failure. A person merges it. |
 
 ## Decision log

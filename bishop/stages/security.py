@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from bishop import agent, review as rules
 from bishop.graph import Stop
-from bishop.stages.review import changed_files
+from bishop.stages.review import accepted, changed_files, stop_open
 
 
 def _model(f, st) -> str:
@@ -14,6 +14,8 @@ def _model(f, st) -> str:
 
 def run(f, ctx) -> str:
     st, cfg = ctx.st, f.cfg
+    if accepted(f, ctx, "security_review"):
+        return "ok"
     n = st.security_round + 1
     f._log(st, f"security review round {n}")
     result = f.call(
@@ -35,9 +37,7 @@ def run(f, ctx) -> str:
     if not todo:
         return "ok"
     if n >= cfg.limits.max_security_rounds:
-        if any(x.get("severity") == "blocker" for x in kept):
-            raise Stop("needs_human", f"security review: blocker findings remain after {n} rounds")
-        return "ok"
+        stop_open(ctx, "security_review", "security review", todo, n)
     st.findings_text = rules.render_fix_list(todo)
     st.findings_kind = "security"
     return "findings"

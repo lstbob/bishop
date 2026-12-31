@@ -27,6 +27,14 @@ def _revert_non_tests(f, ctx) -> None:
         guards.revert_paths(wt, stray, lambda m: f._log(ctx.st, m))
 
 
+def _lockable(ctx, repo: str, paths) -> list[str]:
+    allowed = _allowed_dirs(ctx, repo)
+    if allowed is None:
+        return list(paths)
+    production = set(guards.non_test_changes(list(paths), ctx.project.test_proof.test_globs, allowed))
+    return [p for p in paths if p not in production]
+
+
 def commit_tests(f, ctx, subject: str) -> bool:
     st = ctx.st
     committed = False
@@ -39,7 +47,7 @@ def commit_tests(f, ctx, subject: str) -> bool:
             if not any_match(p, ctx.project.test_support_globs)
         ]
         st.tests_commit[repo] = sha
-        st.test_files[repo] = sorted(set(st.test_files.get(repo, [])) | set(files))
+        st.test_files[repo] = sorted(set(st.test_files.get(repo, [])) | set(_lockable(ctx, repo, files)))
         committed = True
     return committed
 
@@ -111,7 +119,8 @@ def tamper_step(f, ctx, data: dict) -> list[str]:
     for repo, wt in ctx.writable().items():
         sha = st.tests_commit.get(repo) or guards.merge_base(wt, ctx.base_for(repo))
         locked = sorted(
-            set(st.test_files.get(repo, [])) | set(guards.files_at(wt, sha, ctx.project.test_proof.test_globs))
+            set(_lockable(ctx, repo, st.test_files.get(repo, [])))
+            | set(guards.files_at(wt, sha, ctx.project.test_proof.test_globs))
         ) if sha else []
         bad = guards.tampered(wt, sha, locked) if sha else []
         if bad:
