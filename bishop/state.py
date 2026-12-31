@@ -79,6 +79,8 @@ class RunState:
     ci_reruns: int = 0
     push_pending: dict = field(default_factory=dict)
     push_approved: dict = field(default_factory=dict)
+    findings_pending: dict = field(default_factory=dict)
+    findings_accepted: dict = field(default_factory=dict)
     preset_gates: list | None = None
     sync_pending: list = field(default_factory=list)
     released: dict = field(default_factory=dict)

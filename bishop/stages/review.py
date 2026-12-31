@@ -35,8 +35,28 @@ def changed_files(ctx) -> dict[str, list[str]]:
     }
 
 
+def heads(ctx) -> dict[str, str]:
+    return {repo: gitops.head_sha(wt) for repo, wt in ctx.writable().items()}
+
+
+def accepted(f, ctx, node: str) -> bool:
+    known = ctx.st.findings_accepted.get(node)
+    if known is None or known != heads(ctx):
+        return False
+    f._log(ctx.st, f"{node}: a person accepted the open findings")
+    return True
+
+
+def stop_open(ctx, node: str, title: str, findings: list[dict], rounds: int) -> None:
+    ctx.st.findings_pending = {node: heads(ctx)}
+    ctx.st.detail = rules.render_fix_list(findings)
+    raise Stop("needs_human", rules.open_findings_text(title, len(findings), rounds))
+
+
 def run(f, ctx) -> str:
     st, cfg = ctx.st, f.cfg
+    if accepted(f, ctx, "review"):
+        return "ok"
     n = st.review_round + 1
     previous = "none"
     if n > 1 and st.reviews:
@@ -49,7 +69,7 @@ def run(f, ctx) -> str:
         extra={"round": str(n), "previous_reviews": previous, "review_scope": scope_text(ctx, n, f.values(ctx))},
     )
     st.review_round = n
-    st.reviewed = {repo: gitops.head_sha(wt) for repo, wt in ctx.writable().items()}
+    st.reviewed = heads(ctx)
     kept, dropped = rules.filter_findings(result.data.get("findings", []), changed_files(ctx))
     data = {**result.data, "findings": kept}
     st.reviews.append(data)
@@ -63,9 +83,7 @@ def run(f, ctx) -> str:
     if not todo:
         return "ok"
     if n >= cfg.limits.max_review_rounds:
-        if rules.has_blocking(kept):
-            raise Stop("needs_human", "review rounds exhausted with blocking findings")
-        return "ok"
+        stop_open(ctx, "review", "review", todo, n)
     st.findings_text = rules.render_fix_list(todo)
     st.findings_kind = "review"
     return "findings"
