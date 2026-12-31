@@ -56,6 +56,40 @@ test('readConfig caches a config with includes until an include changes', async 
   assert.deepEqual(c.repos, ['o/b']);
 });
 
+test('readConfig reports a missing include and keeps the other projects', async () => {
+  const dir = await tmp();
+  const file = path.join(dir, 'config.toml');
+  const inc = path.join(dir, 'project.toml');
+  const gone = path.join(dir, 'gone.toml');
+  await writeFile(inc, '[[project]]\nowner = "o"\nrepos = ["a"]\n');
+  await writeFile(file, `include = [${JSON.stringify(gone)}, ${JSON.stringify(inc)}]\n`);
+  const cfg = await readConfig(file);
+  assert.equal(cfg.configError, `the include file ${gone} is missing`);
+  assert.deepEqual(cfg.repos, ['o/a']);
+  await writeFile(gone, '[[project]]\nowner = "o"\nrepos = ["b"]\n');
+  const fixed = await readConfig(file);
+  assert.equal(fixed.configError, null);
+  assert.deepEqual(fixed.repos, ['o/b', 'o/a']);
+});
+
+test('readConfig reports an include that is not valid TOML', async () => {
+  const dir = await tmp();
+  const file = path.join(dir, 'config.toml');
+  await writeFile(path.join(dir, 'bad.toml'), 'not = [valid');
+  await writeFile(file, 'include = ["bad.toml"]\n');
+  assert.match((await readConfig(file)).configError, /bad\.toml is not valid TOML/);
+});
+
+test('readConfig resolves a relative include from the folder of the config', async () => {
+  const dir = await tmp();
+  const file = path.join(dir, 'config.toml');
+  await writeFile(path.join(dir, 'project.toml'), '[[project]]\nowner = "o"\nrepos = ["a"]\n');
+  await writeFile(file, 'include = ["project.toml"]\n');
+  const cfg = await readConfig(file);
+  assert.equal(cfg.configError, null);
+  assert.deepEqual(cfg.repos, ['o/a']);
+});
+
 test('readConfig takes the watcher repository from notify.github_repo', async () => {
   const dir = await tmp();
   const file = path.join(dir, 'config.toml');
