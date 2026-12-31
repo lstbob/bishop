@@ -132,9 +132,9 @@ def state_hash(wt: Path) -> str:
     return digest.hexdigest()
 
 
-def red_detail(output: str) -> str:
+def red_detail(output: str, level: str = "unit") -> str:
     kind = "compile error" if COMPILE_ERROR.search(output) else "assertion"
-    return f"unit tests fail before the change ({kind})"
+    return f"{level} tests fail before the change ({kind})"
 
 
 def _loose_hit(line: str) -> bool:
