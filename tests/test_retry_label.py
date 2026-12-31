@@ -108,6 +108,30 @@ class RetryLabelTests(unittest.TestCase):
             self.assertEqual(state.load(rd).stage, "triaged")
             self.assertEqual(state.load(rd).push_approved, {})
 
+    def open_findings_run(self, d):
+        rd = make_run(d, 7, ["triaged", "needs_human"])
+        st = state.load(rd)
+        st.node = "review"
+        st.findings_pending = {"review": {"r": "sha"}}
+        state.save(st, rd)
+        return rd
+
+    def test_accepting_the_findings_resumes_the_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            rd = self.open_findings_run(d)
+            edit, comment = self.run_retry(d, "any", {7: ["bishop:findings-accepted"]})
+            st = state.load(rd)
+            self.assertEqual((st.stage, st.findings_accepted), ("triaged", {"review": {"r": "sha"}}))
+            edit.assert_any_call("o", "r", 7, [], ["bishop:findings-accepted"])
+            self.assertIn("a person accepted the open review findings", comment.call_args.args[3])
+
+    def test_a_retry_or_an_untrusted_label_does_not_accept_the_findings(self):
+        for labels, labeler in ((["bishop:retry"], "o"), (["bishop:findings-accepted"], "stranger")):
+            with self.subTest(labels=labels), tempfile.TemporaryDirectory() as d:
+                rd = self.open_findings_run(d)
+                self.run_retry(d, "any", {7: labels}, labeler=labeler)
+                self.assertEqual(state.load(rd).findings_accepted, {})
+
     def test_retry_label_without_run_comments(self):
         with tempfile.TemporaryDirectory() as d:
             edit, comment = self.run_retry(d, "any", {8: ["bishop:retry"]})

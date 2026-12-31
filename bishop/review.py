@@ -9,12 +9,19 @@ def _rank(finding: dict) -> int:
     return SEVERITY_ORDER.index(sev) if sev in SEVERITY_ORDER else len(SEVERITY_ORDER)
 
 
+FINDINGS_ACCEPTED_LABEL = "bishop:findings-accepted"
+
+
+def open_findings_text(title: str, count: int, rounds: int) -> str:
+    noun, verb, them = ("finding", "is", "it") if count == 1 else ("findings", "are", "them")
+    return (
+        f"{title}: {count} {noun} {verb} still open after round {rounds}; "
+        f"add the label bishop:retry to let bishop try again, or {FINDINGS_ACCEPTED_LABEL} to accept {them}"
+    )
+
+
 def actionable(findings: list[dict], fix_severities: list[str]) -> list[dict]:
     return sorted((f for f in findings if f.get("severity") in fix_severities), key=_rank)
-
-
-def has_blocking(findings: list[dict]) -> bool:
-    return any(f.get("severity") in ("blocker", "major") for f in findings)
 
 
 def _location(finding: dict) -> str:

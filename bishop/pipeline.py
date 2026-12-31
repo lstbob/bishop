@@ -14,6 +14,7 @@ from bishop import env as envmod
 from bishop import review as review_rules
 from bishop.config import Config, E2ECfg, Project, e2e_for
 from bishop.graph import Stop
+from bishop.review import FINDINGS_ACCEPTED_LABEL
 from bishop.state import PAUSED_PREFIX, STOPPED_BY_USER, RunState
 
 LABELS = gh.BISHOP_LABELS
@@ -798,7 +799,9 @@ class Factory:
                 self._log_plain(f"[{ref[1]}#{ref[2]}] approve label or comment failed: {exc}")
         return True
 
-    def resume(self, owner: str, repo: str, number: int, approve_push: bool = False) -> tuple[bool, str]:
+    def resume(
+        self, owner: str, repo: str, number: int, approve_push: bool = False, accept_findings: bool = False,
+    ) -> tuple[bool, str]:
         ref = f"{owner}/{repo}#{number}"
         rd = state.run_dir(self.cfg.workdir, owner, repo, number)
         st = state.load(rd)
@@ -820,9 +823,16 @@ class Factory:
             if approve_push:
                 st.push_approved = {**st.push_approved, **st.push_pending}
                 st.push_pending = {}
+            if accept_findings:
+                st.findings_accepted = {**st.findings_accepted, **st.findings_pending}
+                st.findings_pending = {}
             (rd / "stop-requested").unlink(missing_ok=True)
             state.save(st, rd)
-            who = "a person approved the push of the held files" if approve_push else "a person resumed this run"
+            reasons = [text for text, given in (
+                ("a person approved the push of the held files", approve_push),
+                ("a person accepted the open review findings", accept_findings),
+            ) if given]
+            who = " and ".join(reasons) or "a person resumed this run"
             try:
                 gh.edit_labels(owner, repo, number, ["bishop:ready" if release_only else self.cfg.trigger_label],
                                ["bishop:needs-human", "bishop:failed", "bishop:paused"])
@@ -839,26 +849,28 @@ class Factory:
         for project in self.cfg.projects:
             for repo in project.repos:
                 try:
-                    retries, approvals = (
+                    retries, approvals, accepts = (
                         {number for number, _title in gh.list_labeled(project.owner, repo, label)}
-                        for label in (RETRY_LABEL, mergegate.PUSH_APPROVED_LABEL)
+                        for label in (RETRY_LABEL, mergegate.PUSH_APPROVED_LABEL, FINDINGS_ACCEPTED_LABEL)
                     )
-                    local = self._local_numbers(project.owner, repo) if retries | approvals else set()
+                    local = self._local_numbers(project.owner, repo) if retries | approvals | accepts else set()
                 except Exception as exc:
                     self._log_plain(f"[{repo}] list failed: {exc}")
                     continue
-                for number in sorted(retries | approvals):
+                for number in sorted(retries | approvals | accepts):
                     if not self._runs_here(number, local):
                         continue
                     ref = (project.owner, repo, number)
                     approve = number in approvals and self._label_trusted(ref, mergegate.PUSH_APPROVED_LABEL)
+                    accept = number in accepts and self._label_trusted(ref, FINDINGS_ACCEPTED_LABEL)
                     retry = number in retries and self._label_trusted(ref, RETRY_LABEL)
                     labels = [label for label, trusted in (
-                        (mergegate.PUSH_APPROVED_LABEL, approve), (RETRY_LABEL, retry),
+                        (mergegate.PUSH_APPROVED_LABEL, approve), (FINDINGS_ACCEPTED_LABEL, accept),
+                        (RETRY_LABEL, retry),
                     ) if trusted]
                     if not labels:
                         continue
-                    ok, text = self.resume(*ref, approve_push=approve)
+                    ok, text = self.resume(*ref, approve_push=approve, accept_findings=accept)
                     self._log_plain(f"retry by the label {' and '.join(labels)}: {text}")
                     try:
                         gh.edit_labels(*ref, [], labels)

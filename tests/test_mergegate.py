@@ -148,7 +148,7 @@ class PushApprovedTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             rd = self.make_run(d)
             with mock.patch.object(gh, "edit_labels"), mock.patch.object(gh, "comment") as comment:
-                ok, _ = self.factory(d).resume("o", "r", 7, approve_push=True)
+                ok, _ = self.factory(d).resume("o", "r", 7, approve_push=True, accept_findings=False)
             self.assertTrue(ok)
             loaded = state.load(rd)
             self.assertEqual(loaded.push_approved, {"r": "abc"})
@@ -174,7 +174,7 @@ class PushApprovedTest(unittest.TestCase):
                     mock.patch.object(gh, "edit_labels") as edit, mock.patch.object(gh, "comment"), \
                     mock.patch.object(f, "resume", return_value=(True, "ok")) as resume:
                 f._retry_by_label()
-            resume.assert_called_once_with("o", "r", 7, approve_push=True)
+            resume.assert_called_once_with("o", "r", 7, approve_push=True, accept_findings=False)
             edit.assert_called_once_with("o", "r", 7, [], [mergegate.PUSH_APPROVED_LABEL])
 
     def test_push_wip_skips_held_files(self):
@@ -219,8 +219,11 @@ class FinishHoldTest(unittest.TestCase):
 
 class TamperTest(unittest.TestCase):
     def ctx(self, wt, st):
-        project = SimpleNamespace(test_proof=SimpleNamespace(test_globs=["**/*Tests.cs"]))
-        return SimpleNamespace(writable=lambda: {"r": wt}, base_for=lambda r: "main", st=st, project=project)
+        project = SimpleNamespace(
+            test_proof=SimpleNamespace(test_globs=["**/*Tests.cs"]), spec=SimpleNamespace(dir="specs"),
+        )
+        return SimpleNamespace(
+            e2e_repo="", e2e_configured=False, writable=lambda: {"r": wt}, base_for=lambda r: "main", st=st, project=project)
 
     def test_base_test_file_is_locked_by_the_merge_base(self):
         with tempfile.TemporaryDirectory() as d:

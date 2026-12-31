@@ -15,9 +15,11 @@ class ReviewTest(unittest.TestCase):
         got = review.actionable(items, ["blocker", "major", "minor"])
         self.assertEqual([f["severity"] for f in got], ["blocker", "major", "minor"])
 
-    def test_has_blocking(self):
-        self.assertTrue(review.has_blocking([finding("major")]))
-        self.assertFalse(review.has_blocking([finding("minor"), finding("nit")]))
+    def test_open_findings_text_names_both_labels(self):
+        text = review.open_findings_text("review", 1, 3)
+        self.assertIn("1 finding is still open after round 3", text)
+        self.assertIn("bishop:retry", text)
+        self.assertIn("bishop:findings-accepted", text)
 
     def test_render_escapes_cells(self):
         data = {
