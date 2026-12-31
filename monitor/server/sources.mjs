@@ -63,15 +63,18 @@ export async function readConfig(file = CONFIG_PATH) {
     Object.assign(configCache, { key: `${mainKey}#`, includes: [], value });
     return value;
   }
-  const includes = main.include ?? [];
+  const base = path.dirname(path.resolve(expand(file)));
+  const includes = (main.include ?? []).map((inc) => path.resolve(base, expand(inc)));
   const key = `${mainKey}#${await mtimeKey(includes)}`;
   const projects = [];
+  const problems = [];
   for (const inc of includes) {
     try {
       const doc = await parseToml(inc);
       projects.push(...(doc.project ?? []));
     } catch {
-      continue;
+      const missing = (await mtimeKey([inc])).endsWith(':missing');
+      problems.push(`the include file ${inc} is ${missing ? 'missing' : 'not valid TOML'}`);
     }
   }
   const repos = new Set();
@@ -89,7 +92,7 @@ export async function readConfig(file = CONFIG_PATH) {
       warnAt: main.limits?.usage_warn_at ?? 0.6,
       idleProbeMinutes: main.limits?.usage_idle_probe_minutes ?? 30,
     },
-    configError: null,
+    configError: problems.join('; ') || null,
   };
   Object.assign(configCache, { key, includes, value });
   return value;
