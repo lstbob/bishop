@@ -81,7 +81,7 @@ FAILURE_LINE = re.compile(
     r"\bat [\w.<>]+\(|^\s+at |-> error|warn(ing)?:)"
 )
 INFRA_LINE = re.compile(
-    r"Cannot connect to the Docker daemon|docker: command not found|docker compose.*not found|"
+    r"Cannot connect to the Docker daemon|Failed to connect to Docker endpoint|docker: command not found|docker compose.*not found|"
     r"no space left on device|port is already allocated|address already in use|"
     r"pull access denied|toomanyrequests|manifest unknown|TLS handshake timeout|i/o timeout|"
     r"connection reset by peer|Temporary failure in name resolution|Could not resolve host|"
